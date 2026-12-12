@@ -159,13 +159,14 @@ func (a *app) setCompactMode(on bool) {
 		return
 	}
 	if !on && a.playerFull {
-		// Full screen over compact mode: leaving compact first
-		// leaves full screen, landing back in the compact window
-		// at its dragged size; a second leave exits compact.
-		// Restoring the saved bounds under a fullscreen window
-		// would lose that size.
+		// Full screen over compact mode: leaving compact leaves
+		// full screen first, then continues out of compact below,
+		// landing on the watch page at its saved size. The exit
+		// must not be swallowed by the full-screen layer — that
+		// landed back in the compact window and needed a second
+		// press. (Leaving full screen alone, by its own button or
+		// Escape, still lands back in the compact window.)
 		a.setPlayerFull(false)
-		return
 	}
 	if on && (a.player == nil || a.page != "watch" || a.detail == nil || a.current < 0) {
 		return // nothing playing to watch compactly
@@ -186,7 +187,7 @@ func (a *app) setCompactMode(on bool) {
 		} else {
 			a.compactSaved = false
 			if a.win.IsMaximized() {
-				a.win.ToggleMaximize()
+				a.win.Unmaximize()
 			}
 		}
 		a.win.SetMinimumSize(compactMinContentWidth, compactMinContentHeight)
@@ -216,6 +217,20 @@ func (a *app) setCompactMode(on bool) {
 		}
 		a.win.SetAlwaysOnTop(a.compactSavedOnTop)
 		a.win.SetMinimumSize(mainMinWidth, mainMinHeight)
+		// Clear any maximized/fullscreen/minimized state the compact
+		// window was left in before restoring bounds: SetBounds on a
+		// maximized window does not un-maximize it — on Windows it
+		// rewrites the restore rectangle under a still-maximized
+		// window, and the full UI comes back oversized and cropped.
+		if a.win.IsFullScreen() {
+			a.win.SetFullScreen(false)
+		}
+		if a.win.IsMaximized() {
+			a.win.Unmaximize()
+		}
+		if a.win.IsMinimized() {
+			a.win.Restore()
+		}
 		if a.compactSaved {
 			a.win.SetBounds(a.compactSavedBounds)
 			a.compactSaved = false
@@ -288,7 +303,7 @@ func (a *app) setCompactEpisodes(on bool) {
 		return
 	}
 	b := a.win.Bounds()
-	if b.Width <= 0 || b.Height <= 0 {
+	if b.Width <= 0 || b.Height <= 0 || a.win.IsMaximized() || a.win.IsFullScreen() || a.win.IsMinimized() {
 		// No bounds to widen from: open or close the panel
 		// without resizing; the aspect snap repairs the size
 		// on the next resize.

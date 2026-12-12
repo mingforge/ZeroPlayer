@@ -83,9 +83,6 @@ jobs:
             zipname=$(echo "$base" | sed -E 's/^([^-]+)-([0-9])/\1-portable-\2/')
             tmp=$(mktemp -d)
             tar -xzf "$f" -C "$tmp"
-            # The marker that makes this copy run portable (config/cache
-            # next to the exe); without it the ZIP is just a loose exe.
-            touch "$tmp/portable.txt"
             (cd "$tmp" && zip -qr "$root/$dir/$zipname.zip" .)
             rm -rf "$tmp"
           done

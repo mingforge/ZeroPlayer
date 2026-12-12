@@ -38,29 +38,27 @@ func TestCacheDirOverride(t *testing.T) {
 	}
 }
 
-// TestPortableMarker: only a portable.txt marker next to the binary
-// makes it portable; the binary filename no longer matters.
-func TestPortableMarker(t *testing.T) {
-	old := configOverride
-	configOverride = ""
-	defer func() { configOverride = old }()
-
-	// A portable-named binary with no marker is not portable: the
-	// filename no longer marks a portable release.
-	if hasPortableMarker(filepath.Join(t.TempDir(), "zeroplayer-portable-1.0.1-windows-amd64.exe")) {
-		t.Error("portable-named binary without portable.txt must not be portable")
-	}
-	// A plain binary with no marker is not portable.
+// TestExeDirWritable: data lives beside the exe whenever its dir is
+// writable, no portable.txt marker needed; an unwritable dir falls
+// back to the OS user dirs.
+func TestExeDirWritable(t *testing.T) {
 	dir := t.TempDir()
-	if hasPortableMarker(filepath.Join(dir, "ZeroPlayer.exe")) {
-		t.Error("plain binary with no portable.txt must not be portable")
+	if !exeDirWritable(dir) {
+		t.Error("writable exe dir must use exe/data")
 	}
-	// A portable.txt marker next to a plain binary makes it portable.
-	if err := os.WriteFile(filepath.Join(dir, "portable.txt"), nil, 0o644); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "data")); err != nil {
+		t.Errorf("data dir not created: %v", err)
+	}
+	if exeDirWritable("") {
+		t.Error("empty exe dir must fall back")
+	}
+	// A regular file where data/ should go makes it unwritable.
+	blocked := t.TempDir()
+	if err := os.WriteFile(filepath.Join(blocked, "data"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !hasPortableMarker(filepath.Join(dir, "ZeroPlayer.exe")) {
-		t.Error("portable.txt next to the binary must make it portable")
+	if exeDirWritable(blocked) {
+		t.Error("blocked data path must fall back")
 	}
 }
 
@@ -72,8 +70,8 @@ func TestConfigDirOverride(t *testing.T) {
 	if got := configDir(); got != configOverride {
 		t.Errorf("configDir: got %q, want %q", got, configOverride)
 	}
-	if portableMode() {
-		t.Error("portableMode must be false when configOverride is set")
+	if exeDataMode() {
+		t.Error("exeDataMode must be false when configOverride is set")
 	}
 }
 
