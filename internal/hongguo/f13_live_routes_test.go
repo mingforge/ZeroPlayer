@@ -14,7 +14,7 @@ import (
 )
 
 // Live regression for the F13 full-selector merge (2026-12-11): each of
-// the six playback routes must return a stream with its natural
+// the seven playback routes must return a stream with its natural
 // selector (no _rticket search on V5), and table-family selectors
 // (1/4/7/10/13) must be observed succeeding live.
 func TestLiveF13FullRoutes(t *testing.T) {
@@ -82,6 +82,9 @@ func TestLiveF13FullRoutes(t *testing.T) {
 		{"v5", func() (*http.Request, error) {
 			api := pb.AppAPIBase + "/novel/player/multi_video_model/v1/"
 			return signedMobileRequestURL(ctx, api, mobileVideoPayloadForAPI(vid, api), dev, time.Now())
+		}, false},
+		{"v5_default", func() (*http.Request, error) {
+			return signedMobileRequestURL(ctx, defaultVideoAPI, mobileVideoPayloadForAPI(vid, defaultVideoAPI), dev, time.Now())
 		}, false},
 		{"legacy", func() (*http.Request, error) {
 			return signedRequest(ctx, pb.AppAPIBase+"/novel/player/multi_video_model/v1/", mobileVideoPayload(vid), dev, time.Now())

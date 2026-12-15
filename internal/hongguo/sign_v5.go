@@ -20,6 +20,7 @@ import (
 )
 
 const mobileVideoAPI = "https://api5-normal-sinfonlinea.fqnovel.com/novel/player/multi_video_model/player/v1"
+const defaultVideoAPI = "https://api5-normal-sinfonlinea.fqnovel.com/novel/player/multi_video_model/default/v1"
 const mobileLicense = "646637794"
 
 var mobileMagic = unhex("2d4b4fca49750d433fb5ae2c226dcc56")
@@ -40,7 +41,7 @@ func isMobileV5PlaybackAPI(api string, pb PlaybackProfile) bool {
 	if err != nil {
 		return false
 	}
-	return u.Path == "/novel/player/multi_video_model/player/v1" || u.Path == "/novel/player/multi_video_model/preload/v1"
+	return u.Path == "/novel/player/multi_video_model/player/v1" || u.Path == "/novel/player/multi_video_model/preload/v1" || u.Path == "/novel/player/multi_video_model/default/v1"
 }
 
 func replaceURLHost(rawURL, host string) string {
@@ -65,6 +66,8 @@ func mobileVideoPayloadForAPI(vid, api string) []byte {
 	scene := "player"
 	if strings.Contains(api, "/preload/") {
 		scene = "preload"
+	} else if strings.Contains(api, "/default/") {
+		scene = "default"
 	}
 	body, _ := json.Marshal(map[string]any{
 		"biz_param": map[string]any{"detail_page_version": 0, "device_level": pb.MobileDeviceLevel,

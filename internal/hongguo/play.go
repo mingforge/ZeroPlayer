@@ -322,6 +322,9 @@ func tabVIDFromPayload(payload []byte) string {
 //     on the same endpoint, this one uses the mobile profile).
 //   - v5: mobile V5 signing, POST multi_video_model/v1/
 //     (MyDouyin's v5 route; same endpoint as legacy but a V5 envelope).
+//   - v5_default: mobile V5 signing, POST multi_video_model/default/v1
+//     (verified live 2026-12-15, full quality, spade v1; endpoint-level
+//     redundancy behind legacy, factor stays the true last resort).
 //   - legacy: legacy Medusa (v04.06.04) + real Argus 551 / Ladon,
 //     POST multi_video_model/v1/, x-medusa KEPT — the service requires it
 //     there since 2026-11-23 (MyDouyin PR #25); deleting it returns an
@@ -343,7 +346,7 @@ func tabVIDFromPayload(payload []byte) string {
 // the unsigned route was removed entirely, not shipped dormant. The
 // djapi relay and login-cookie web layers were not added either (third-
 // party relay / needs user credentials, untestable here).
-var fallbackPlaybackRoutes = []string{"v5_player", "v5", "legacy"}
+var fallbackPlaybackRoutes = []string{"v5_player", "v5", "legacy", "v5_default"}
 
 func tryFallbackPlaybackRoutes(ctx context.Context, payload []byte, vid string) ([]byte, error) {
 	pb := activeProfile().raw.Playback
@@ -381,6 +384,12 @@ func tryFallbackPlaybackRoutes(ctx context.Context, payload []byte, vid string) 
 			req, err = signedMobileRequestURL(ctx, api, mobileVideoPayloadForAPI(vid, api), dev, signingNow())
 			if err == nil {
 				body, err = doJSONRoute(req, "v5")
+			}
+		case "v5_default":
+			var req *http.Request
+			req, err = signedMobileRequestURL(ctx, defaultVideoAPI, mobileVideoPayloadForAPI(vid, defaultVideoAPI), dev, signingNow())
+			if err == nil {
+				body, err = doJSONRoute(req, "v5_default")
 			}
 		case "legacy":
 			var req *http.Request
