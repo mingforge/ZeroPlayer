@@ -129,13 +129,13 @@ func TestDownloadDecrypts(t *testing.T) {
 	})
 }
 
-// go test -run DownloadLive ./internal/hongguo  (with SMOVIE_RAW=dir of
-// <vid>.enc files and SMOVIE_KEYS=vid:key,…) checks real episodes.
+// go test -run DownloadLive ./internal/hongguo  (with ZEROPLAYER_RAW=dir of
+// <vid>.enc files and ZEROPLAYER_KEYS=vid:key,…) checks real episodes.
 func TestDownloadLive(t *testing.T) {
-	dir, keys := os.Getenv("SMOVIE_RAW"), os.Getenv("SMOVIE_KEYS")
+	dir, keys := os.Getenv("ZEROPLAYER_RAW"), os.Getenv("ZEROPLAYER_KEYS")
 	ff := FFmpeg()
 	if dir == "" || keys == "" || ff == "" {
-		t.Skip("set SMOVIE_RAW and SMOVIE_KEYS")
+		t.Skip("set ZEROPLAYER_RAW and ZEROPLAYER_KEYS")
 	}
 	for _, kv := range strings.Split(keys, ",") {
 		vid, key, _ := strings.Cut(kv, ":")

@@ -1,6 +1,6 @@
-// Hot search and autocomplete, served by smovie's own signed GET requests.
+// Hot search and autocomplete, served by ZeroPlayer's own signed GET requests.
 //
-// The request signing uses smovie's own signedAPIRequest (legacy V5 flavour,
+// The request signing uses ZeroPlayer's own signedAPIRequest (legacy V5 flavour,
 // the same flavour the upstream SDK's SignGET produces); only the
 // endpoint-specific query parameters and the response parsers
 // (parseHotSearch / parseSuggest) are ported from the upstream openhongguo

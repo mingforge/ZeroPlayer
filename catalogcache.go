@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // catalogTTL is how long a category's first page stays before it loads
@@ -15,7 +15,7 @@ const catalogTTL = 30 * time.Minute
 
 func catalogPath(key string) string {
 	if configOverride != "" {
-		return filepath.Join(configOverride, "smovie", "catalog", key+".json") // tests
+		return filepath.Join(configOverride, "ZeroPlayer", "catalog", key+".json") // tests
 	}
 	return filepath.Join(cacheBaseDir(), "catalog", key+".json")
 }

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 const historyMax = 200

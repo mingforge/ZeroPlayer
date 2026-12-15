@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // useCustomWindowControls enables app-drawn Windows caption buttons inside the

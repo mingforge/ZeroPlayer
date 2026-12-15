@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // The genres a category narrows to, and the site's charts: a Top 10 row

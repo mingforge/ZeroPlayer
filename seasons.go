@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // The seasons of a series, as the official app's 系列剧 tab lists them,
@@ -197,7 +197,7 @@ func (a *app) refreshPlayerNav(album string) {
 	}
 	info := a.episode(a.current, a.resumeAt(a.current))
 	a.server.setCurrent(info)
-	a.tellPlayer("smovie.load", info)
+	a.tellPlayer("zeroplayer.load", info)
 }
 
 // albumOf is the collection the series that plays is a season of, with

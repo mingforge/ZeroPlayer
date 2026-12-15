@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 func TestParseRange(t *testing.T) {

@@ -23,8 +23,8 @@ jobs:
         run: CGO_ENABLED=0 go test -count=1 ./...
       - name: Run live contract check
         env:
-          SMOVIE_LIVE: "1"
-          SMOVIE_CONTRACT_OUT: ${{ runner.temp }}/contract
+          ZEROPLAYER_LIVE: "1"
+          ZEROPLAYER_CONTRACT_OUT: ${{ runner.temp }}/contract
         run: CGO_ENABLED=0 go test -count=1 -run TestLiveContract -v ./internal/hongguo
       - if: always()
         uses: actions/upload-artifact@v7

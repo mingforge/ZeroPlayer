@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 const epBlock = 50 // episodes per range of the list
@@ -66,7 +66,7 @@ func (a *app) watchPage(c *ui.Context) {
 	if !a.detailsOpen {
 		for _, k := range playerKeys {
 			if c.Shortcut(k.mods, k.key) {
-				a.tellPlayer("smovie.key", k.name)
+				a.tellPlayer("zeroplayer.key", k.name)
 				// The page takes the keys from now on: a held key's repeats and
 				// its release, which hold → at 2x, reach it only there.
 				a.player.Focus()
@@ -250,7 +250,7 @@ func (a *app) fullPlayer(c *ui.Context) {
 	}
 	for _, k := range playerKeys {
 		if k.key != ui.KeyF && c.Shortcut(k.mods, k.key) {
-			a.tellPlayer("smovie.key", k.name)
+			a.tellPlayer("zeroplayer.key", k.name)
 			a.player.Focus()
 		}
 	}

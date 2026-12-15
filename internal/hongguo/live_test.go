@@ -33,10 +33,10 @@ func pickPlayableSeries(ctx context.Context, items []Series) (*Detail, error) {
 	return nil, errors.New("no search result with >=10 episodes")
 }
 
-// go test -run Live ./internal/hongguo -v  (with SMOVIE_LIVE=1)
+// go test -run Live ./internal/hongguo -v  (with ZEROPLAYER_LIVE=1)
 func TestLive(t *testing.T) {
-	if os.Getenv("SMOVIE_LIVE") == "" {
-		t.Skip("set SMOVIE_LIVE=1 to hit the network")
+	if os.Getenv("ZEROPLAYER_LIVE") == "" {
+		t.Skip("set ZEROPLAYER_LIVE=1 to hit the network")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -61,24 +61,24 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("play: codec=%s q=%s key=%v url=%.80s", info.Codec, info.Quality, info.ContentKey != "", info.URL)
-	if os.Getenv("SMOVIE_DL") != "" {
+	if os.Getenv("ZEROPLAYER_DL") != "" {
 		dst := filepath.Join(t.TempDir(), vid+".mp4")
 		if err := Download(ctx, info, dst, nil); err != nil {
 			t.Fatal(err)
 		}
 		st, _ := os.Stat(dst)
 		t.Logf("downloaded %d bytes -> %s", st.Size(), dst)
-		if out := os.Getenv("SMOVIE_DL"); out != "1" {
+		if out := os.Getenv("ZEROPLAYER_DL"); out != "1" {
 			b, _ := os.ReadFile(dst)
 			_ = os.WriteFile(out, b, 0o644)
 		}
 	}
 }
 
-// go test -run LiveSocial ./internal/hongguo -v  (with SMOVIE_LIVE=1)
+// go test -run LiveSocial ./internal/hongguo -v  (with ZEROPLAYER_LIVE=1)
 func TestLiveSocial(t *testing.T) {
-	if os.Getenv("SMOVIE_LIVE") == "" {
-		t.Skip("set SMOVIE_LIVE=1 to hit the network")
+	if os.Getenv("ZEROPLAYER_LIVE") == "" {
+		t.Skip("set ZEROPLAYER_LIVE=1 to hit the network")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -104,10 +104,10 @@ func TestLiveSocial(t *testing.T) {
 	}
 }
 
-// go test -run LiveDanmaku ./internal/hongguo -v  (with SMOVIE_LIVE=1)
+// go test -run LiveDanmaku ./internal/hongguo -v  (with ZEROPLAYER_LIVE=1)
 func TestLiveDanmaku(t *testing.T) {
-	if os.Getenv("SMOVIE_LIVE") == "" {
-		t.Skip("set SMOVIE_LIVE=1 to hit the network")
+	if os.Getenv("ZEROPLAYER_LIVE") == "" {
+		t.Skip("set ZEROPLAYER_LIVE=1 to hit the network")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -121,14 +121,14 @@ func TestLiveDanmaku(t *testing.T) {
 	t.Logf("danmaku: %d, first %.1fs %q, last %.1fs", len(d), d[0].Time, d[0].Text, d[len(d)-1].Time)
 }
 
-// go test -run LiveSeasons ./internal/hongguo -v  (with SMOVIE_LIVE=1)
+// go test -run LiveSeasons ./internal/hongguo -v  (with ZEROPLAYER_LIVE=1)
 func TestLiveSeasons(t *testing.T) {
-	if os.Getenv("SMOVIE_LIVE") == "" {
-		t.Skip("set SMOVIE_LIVE=1 to hit the network")
+	if os.Getenv("ZEROPLAYER_LIVE") == "" {
+		t.Skip("set ZEROPLAYER_LIVE=1 to hit the network")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	for _, id := range []string{"7701935931787316286", os.Getenv("SMOVIE_SERIES")} {
+	for _, id := range []string{"7701935931787316286", os.Getenv("ZEROPLAYER_SERIES")} {
 		if id == "" {
 			continue
 		}
@@ -150,10 +150,10 @@ func TestLiveSeasons(t *testing.T) {
 	}
 }
 
-// go test -run LiveCatalog ./internal/hongguo -v  (with SMOVIE_LIVE=1)
+// go test -run LiveCatalog ./internal/hongguo -v  (with ZEROPLAYER_LIVE=1)
 func TestLiveCatalog(t *testing.T) {
-	if os.Getenv("SMOVIE_LIVE") == "" {
-		t.Skip("set SMOVIE_LIVE=1 to hit the network")
+	if os.Getenv("ZEROPLAYER_LIVE") == "" {
+		t.Skip("set ZEROPLAYER_LIVE=1 to hit the network")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -182,13 +182,13 @@ func TestLiveCatalog(t *testing.T) {
 }
 
 // TestLiveContract exercises the full public + playback + decryption contract
-// for scheduled CI drift detection. Run with SMOVIE_LIVE=1.
-// Set SMOVIE_CONTRACT_OUT to write a redacted JSON summary (no URLs/IDs/keys).
+// for scheduled CI drift detection. Run with ZEROPLAYER_LIVE=1.
+// Set ZEROPLAYER_CONTRACT_OUT to write a redacted JSON summary (no URLs/IDs/keys).
 func TestLiveContract(t *testing.T) {
-	if os.Getenv("SMOVIE_LIVE") == "" {
-		t.Skip("set SMOVIE_LIVE=1 to run the live contract check")
+	if os.Getenv("ZEROPLAYER_LIVE") == "" {
+		t.Skip("set ZEROPLAYER_LIVE=1 to run the live contract check")
 	}
-	// Test-only sandbox mode: SMOVIE_USE_ENV_PROXY=1 routes the playback /
+	// Test-only sandbox mode: ZEROPLAYER_USE_ENV_PROXY=1 routes the playback /
 	// catalog / media clients through HTTP_PROXY/HTTPS_PROXY from the
 	// environment instead of the production direct-Dial/DoH transport, so
 	// live playback can be tested from a sandbox whose bare TCP is hijacked
@@ -196,7 +196,7 @@ func TestLiveContract(t *testing.T) {
 	// excludes test files, so the shipped app is unaffected and its default
 	// (direct dial) behaviour is unchanged. The clients are restored when
 	// the test ends.
-	if os.Getenv("SMOVIE_USE_ENV_PROXY") == "1" {
+	if os.Getenv("ZEROPLAYER_USE_ENV_PROXY") == "1" {
 		oldHTTP, oldSite, oldMedia := httpClient, siteClient, mediaClient
 		proxyClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
 		httpClient, siteClient, mediaClient = proxyClient, proxyClient, proxyClient
@@ -226,7 +226,7 @@ func TestLiveContract(t *testing.T) {
 		ProtocolVer: CurrentProtocolStatus().Version,
 	}
 	defer func() {
-		outDir := os.Getenv("SMOVIE_CONTRACT_OUT")
+		outDir := os.Getenv("ZEROPLAYER_CONTRACT_OUT")
 		if outDir == "" {
 			return
 		}
@@ -242,7 +242,7 @@ func TestLiveContract(t *testing.T) {
 	}
 	summary.BrowseCount = len(p.Items)
 
-	query := os.Getenv("SMOVIE_CONTRACT_QUERY")
+	query := os.Getenv("ZEROPLAYER_CONTRACT_QUERY")
 	if query == "" {
 		query = "重生"
 	}

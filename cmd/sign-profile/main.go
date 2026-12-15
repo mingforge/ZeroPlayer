@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 func main() {

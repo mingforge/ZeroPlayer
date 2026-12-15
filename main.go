@@ -19,7 +19,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 const navHeight = 64
@@ -464,7 +464,7 @@ func (a *app) search(q string) {
 // go_ shows a page.
 func (a *app) go_(page string) {
 	if a.page == "watch" && page != "watch" {
-		a.tellPlayer("smovie.pause", nil) // as streaming apps do on leaving the player
+		a.tellPlayer("zeroplayer.pause", nil) // as streaming apps do on leaving the player
 	}
 	if page != "watch" {
 		a.backTo = page
@@ -527,7 +527,7 @@ func (a *app) openAt(s hongguo.Series, ep int) {
 	a.drawerInit = false // a new series re-decides the drawer default
 	a.current, a.job = -1, nil
 	a.epRange = start / epBlock
-	a.tellPlayer("smovie.pause", nil)
+	a.tellPlayer("zeroplayer.pause", nil)
 	a.scroll("watch").Y = 0
 	a.detailSeq++
 	seq := a.detailSeq
@@ -605,7 +605,7 @@ func (a *app) playAt(index int, start float64) {
 	info := a.episode(index, start)
 	a.lib.setPlaying(key)
 	a.server.setCurrent(info)
-	a.tellPlayer("smovie.load", info)
+	a.tellPlayer("zeroplayer.load", info)
 	a.playSeq++
 	seq := a.playSeq
 	go func() {
@@ -626,7 +626,7 @@ func (a *app) playAt(index int, start float64) {
 				a.win.Update(func() {
 					if seq == a.playSeq && n.err == nil && a.detail != nil {
 						info := a.episode(next, a.resumeAt(next))
-						a.tellPlayer("smovie.preroll", info)
+						a.tellPlayer("zeroplayer.preroll", info)
 					}
 				})
 			}()
@@ -656,7 +656,7 @@ func (a *app) tellPlayer(fn string, arg any) {
 	}
 	data, _ := json.Marshal(arg)
 	page := a.player.Page()
-	go func() { _, _ = page.Eval(fmt.Sprintf("window.smovie && %s(%s)", fn, data)) }()
+	go func() { _, _ = page.Eval(fmt.Sprintf("window.zeroplayer && %s(%s)", fn, data)) }()
 }
 
 // step plays the episode before (-1) or after (+1) vid, when vid still
@@ -832,7 +832,7 @@ func (a *app) setClearScreen(on bool) {
 		return
 	}
 	a.clearScreen = on
-	a.tellPlayer("smovie.clear", on)
+	a.tellPlayer("zeroplayer.clear", on)
 }
 
 // pageWindowAction is what entering the current page does to the
@@ -945,7 +945,7 @@ func (a *app) setFullPanel(on bool) {
 		return
 	}
 	a.fullPanel = on
-	a.tellPlayer("smovie.panel", on)
+	a.tellPlayer("zeroplayer.panel", on)
 	a.win.Invalidate()
 }
 
@@ -961,7 +961,7 @@ func (a *app) setPlayerFull(on bool) {
 	}
 	a.playerFull = on
 	a.setFullPanel(false)
-	a.tellPlayer("smovie.fullScreen", on)
+	a.tellPlayer("zeroplayer.fullScreen", on)
 	if on {
 		a.windowedBefore = !a.win.IsFullScreen()
 		if a.windowedBefore {
@@ -972,7 +972,7 @@ func (a *app) setPlayerFull(on bool) {
 			a.win.SetFullScreen(false)
 		}
 		// The <video>'s own full screen button put the page in full screen.
-		a.tellPlayer("smovie.exitFullScreen", nil)
+		a.tellPlayer("zeroplayer.exitFullScreen", nil)
 	}
 	a.win.Invalidate()
 }

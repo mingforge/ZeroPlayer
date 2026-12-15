@@ -30,7 +30,7 @@ import (
 	"syscall"
 	"time"
 
-	"smovie/internal/drm"
+	"zeroplayer/internal/drm"
 )
 
 const (
@@ -1210,7 +1210,7 @@ func checkMediaURL(raw string) error {
 }
 
 // deriveContentKey turns a spade_a into the media's AES-128 key. It
-// normalizes URL-safe base64 and padding (smovie's spade_a values may use
+// normalizes URL-safe base64 and padding (spade_a values may use
 // - and _ and omit padding), then uses the vendored DRM derivation
 // (internal/drm, ported from openhongguo) which also handles the app_v2 /
 // web_v2 scheme the old inline version did not.

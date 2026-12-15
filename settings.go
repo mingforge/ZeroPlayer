@@ -139,12 +139,12 @@ func (a *app) syncSettings() {
 	}
 	if cur.HoldLock != a.saved.HoldLock || cur.AutoNext != a.saved.AutoNext {
 		a.server.setPrefs(cur.HoldLock, cur.AutoNext)
-		a.tellPlayer("smovie.holdLock", cur.HoldLock)
-		a.tellPlayer("smovie.autoNext", cur.AutoNext)
+		a.tellPlayer("zeroplayer.holdLock", cur.HoldLock)
+		a.tellPlayer("zeroplayer.autoNext", cur.AutoNext)
 	}
 	if cur.PanelFullScreen != a.saved.PanelFullScreen {
 		a.server.hostFS.Store(a.hostFullScreen())
-		a.tellPlayer("smovie.hostFS", a.hostFullScreen())
+		a.tellPlayer("zeroplayer.hostFS", a.hostFullScreen())
 	}
 	if cur.VideoCache != a.saved.VideoCache {
 		a.lib.setLimit(videoCacheSizes[cur.VideoCache])

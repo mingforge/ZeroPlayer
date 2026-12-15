@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // ensureSiteView creates the hidden WebView2 for the official site on

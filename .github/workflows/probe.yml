@@ -24,7 +24,7 @@ jobs:
           go-version-file: go.mod
       - name: Live route probe
         env:
-          SMOVIE_LIVE: "1"
+          ZEROPLAYER_LIVE: "1"
         run: |
           # One retry absorbs transient network flakes; a path that
           # fails twice is reported as broken.

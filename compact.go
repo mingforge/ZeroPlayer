@@ -201,13 +201,13 @@ func (a *app) setCompactMode(on bool) {
 		// (compact entered by the P key).
 		a.chromeVisible = true
 		a.topSegment = -1
-		a.tellPlayer("smovie.wake", nil)
+		a.tellPlayer("zeroplayer.wake", nil)
 		w, h := compactEntrySize(a.compactAspect())
 		if w > 0 && h > 0 {
 			a.compactResizing = true
 			a.win.SetBounds(mygo.Rectangle{X: cx - w/2, Y: cy - h/2, Width: w, Height: h})
 		}
-		a.tellPlayer("smovie.compact", true)
+		a.tellPlayer("zeroplayer.compact", true)
 	} else {
 		a.compactMode = false
 		a.compactEpisodes = false
@@ -245,7 +245,7 @@ func (a *app) setCompactMode(on bool) {
 			a.compactResizing = true
 			a.win.SetBounds(mygo.Rectangle{X: cx - 1280/2, Y: cy - 820/2, Width: 1280, Height: 820})
 		}
-		a.tellPlayer("smovie.compact", false)
+		a.tellPlayer("zeroplayer.compact", false)
 	}
 	a.win.Invalidate()
 }
@@ -403,7 +403,7 @@ func (a *app) compactPlayer(c *ui.Context) {
 	}
 	for _, k := range playerKeys {
 		if k.key != ui.KeyF && c.Shortcut(k.mods, k.key) {
-			a.tellPlayer("smovie.key", k.name)
+			a.tellPlayer("zeroplayer.key", k.name)
 			a.player.Focus()
 		}
 	}
@@ -489,7 +489,7 @@ func (a *app) compactTitleBar(c *ui.Context) {
 		if seg >= 0 && seg != a.topSegment && time.Since(a.chromeHiddenAt) > 300*time.Millisecond {
 			a.win.Update(func() {
 				a.chromeVisible = true
-				a.tellPlayer("smovie.wake", nil)
+				a.tellPlayer("zeroplayer.wake", nil)
 				a.win.Invalidate()
 			})
 		}
@@ -504,7 +504,7 @@ func (a *app) compactTitleBar(c *ui.Context) {
 	// resting on the bottom bar does in the player page.
 	hovered := t.Hovered()
 	if hovered && !a.topBarHovered {
-		a.tellPlayer("smovie.wake", nil)
+		a.tellPlayer("zeroplayer.wake", nil)
 	}
 	a.topBarHovered = hovered
 	if hovered {
@@ -551,7 +551,7 @@ func (a *app) keepChromeAlive() {
 		time.AfterFunc(time.Second, func() {
 			a.win.Update(func() {
 				if a.topBarHovered && a.compactMode && a.chromeVisible {
-					a.tellPlayer("smovie.wake", nil)
+					a.tellPlayer("zeroplayer.wake", nil)
 					tick()
 				} else {
 					a.chromeKeepAlive = false

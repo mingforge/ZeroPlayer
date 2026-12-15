@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 var (
@@ -159,7 +159,7 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		muted := "false"
-		if os.Getenv("SMOVIE_MUTED") != "" {
+		if os.Getenv("ZEROPLAYER_MUTED") != "" {
 			muted = "true" // for automated runs
 		}
 		_, _ = strings.NewReplacer("{{MUTED}}", muted,
@@ -306,9 +306,9 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 }
 
 // customControls is whether the player draws its own controls, which it
-// does everywhere; SMOVIE_NATIVE_CONTROLS=1 shows WebKit's on macOS.
+// does everywhere; ZEROPLAYER_NATIVE_CONTROLS=1 shows WebKit's on macOS.
 func customControls() bool {
-	return runtime.GOOS != "darwin" || os.Getenv("SMOVIE_NATIVE_CONTROLS") == ""
+	return runtime.GOOS != "darwin" || os.Getenv("ZEROPLAYER_NATIVE_CONTROLS") == ""
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -694,8 +694,8 @@ function setActive(on) {
 const show = (id, on) => { $(id).hidden = !on; };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1400); }
 const store = {
-  get(k, d) { try { const x = localStorage.getItem('smovie.' + k); return x === null ? d : JSON.parse(x); } catch (_) { return d; } },
-  set(k, x) { try { localStorage.setItem('smovie.' + k, JSON.stringify(x)); } catch (_) {} },
+  get(k, d) { try { const x = localStorage.getItem('zeroplayer.' + k); return x === null ? d : JSON.parse(x); } catch (_) { return d; } },
+  set(k, x) { try { localStorage.setItem('zeroplayer.' + k, JSON.stringify(x)); } catch (_) {} },
 };
 
 // --- episodes ---
@@ -1069,7 +1069,7 @@ function toggleClear() {
   setClearUI(true); post('/clear?to=on'); toast('清屏：只留画面，点画面或按 Esc 退出');
 }
 
-window.smovie = { load, pause: () => { hold.paused = false; holdEnd(true); v.pause(); }, exitFullScreen: exitFS,
+window.zeroplayer = { load, pause: () => { hold.paused = false; holdEnd(true); v.pause(); }, exitFullScreen: exitFS,
   wake: () => wake(),
   fullScreen: on => document.body.classList.toggle('full', !!on),
   panel: on => { document.body.classList.toggle('panel', !!on); wake(); }, hostFS: setHostFS,
@@ -1309,10 +1309,10 @@ document.addEventListener('keyup', e => {
 window.addEventListener('blur', () => holdEnd());
 document.addEventListener('visibilitychange', () => holdEnd());
 // The setting, as it changes: off ends a lock now.
-window.smovie.autoNext = on => { if (cur) cur.autoNext = !!on; };
-window.smovie.preroll = preroll;
-window.smovie.holdLock = on => { hold.lockable = !!on; if (!on) holdEnd(true); };
-window.smovie.key = k => {
+window.zeroplayer.autoNext = on => { if (cur) cur.autoNext = !!on; };
+window.zeroplayer.preroll = preroll;
+window.zeroplayer.holdLock = on => { hold.lockable = !!on; if (!on) holdEnd(true); };
+window.zeroplayer.key = k => {
   if (hold.locked) {
     // The held key's own repeats, still coming from the app, don't end it.
     if (k === hold.key && hold.app && Date.now() - hold.appLast < APP_GONE) { hold.appLast = Date.now(); return true; }

@@ -1,4 +1,4 @@
-module smovie
+module zeroplayer
 
 go 1.27.3
 

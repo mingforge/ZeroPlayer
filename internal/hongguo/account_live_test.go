@@ -12,10 +12,10 @@ import (
 // issues a token + PNG and the first poll reports waiting ("new").
 // Completing a login needs a human scan, so only the start is probed.
 func TestLiveQRLoginStart(t *testing.T) {
-	if os.Getenv("SMOVIE_LIVE") == "" {
-		t.Skip("set SMOVIE_LIVE=1")
+	if os.Getenv("ZEROPLAYER_LIVE") == "" {
+		t.Skip("set ZEROPLAYER_LIVE=1")
 	}
-	if os.Getenv("SMOVIE_USE_ENV_PROXY") == "1" {
+	if os.Getenv("ZEROPLAYER_USE_ENV_PROXY") == "1" {
 		oldHTTP, oldSite, oldMedia := httpClient, siteClient, mediaClient
 		proxyClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
 		httpClient, siteClient, mediaClient = proxyClient, proxyClient, proxyClient

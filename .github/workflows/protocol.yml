@@ -32,7 +32,7 @@ jobs:
       - name: Run live contract check
         if: ${{ inputs.skip_live != true }}
         env:
-          SMOVIE_LIVE: "1"
+          ZEROPLAYER_LIVE: "1"
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           CGO_ENABLED=0 go test -count=1 -run TestLiveContract -v ./internal/hongguo

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // loaded is a value the watch page loads from the site, once, or again

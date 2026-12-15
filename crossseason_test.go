@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // threeSeasons is a collection with three seasons, for cross-season tests.

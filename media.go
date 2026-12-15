@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"smovie/internal/hongguo"
+	"zeroplayer/internal/hongguo"
 )
 
 // library keeps decrypted episodes on disk and the jobs preparing them, so
