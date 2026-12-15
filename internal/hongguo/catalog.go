@@ -382,6 +382,12 @@ func fetchAppSearchPage(ctx context.Context, keyword string, page int, cursor se
 					Title    string  `json:"title"`
 					Cover    string  `json:"cover"`
 					EpCnt    flexInt `json:"episode_cnt"`
+					// UGC collections (content_type 1003) carry the
+					// count only inside album_info.
+					AlbumInfo *struct {
+						EpCnt     flexInt  `json:"episode_cnt"`
+						SubTitles []string `json:"sub_title_list"`
+					} `json:"album_info"`
 				} `json:"video_data"`
 			} `json:"data"`
 		} `json:"search_tabs"`
@@ -418,6 +424,12 @@ func fetchAppSearchPage(ctx context.Context, keyword string, page int, cursor se
 				SeriesTitle: vd.Title,
 				SeriesCover: vd.Cover,
 				EpisodeCnt:  vd.EpCnt,
+			}
+			if r.EpisodeCnt == 0 && vd.AlbumInfo != nil {
+				r.EpisodeCnt = vd.AlbumInfo.EpCnt
+				if len(vd.AlbumInfo.SubTitles) > 0 {
+					r.EpisodeRightText = vd.AlbumInfo.SubTitles[0]
+				}
 			}
 			s := r.series()
 			if !seriesIDPattern.MatchString(s.ID) || s.Title == "" || seen[s.ID] {
@@ -524,12 +536,16 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 		return nil, errors.New("剧集编号无效")
 	}
 	var lastErr error
+	// ErrNotReleased must not short-circuit: UGC collections (content_type
+	// 1003) report zero episodes via video_detail/preload yet carry their
+	// episodes in album_detail (verified live 2026-12-15, 《合集2》202集).
+	notReleased := false
 	if d, err := episodesViaAppVideoDetail(ctx, seriesID); err == nil {
 		rememberSeriesVIDs(seriesID, d.VIDs)
 		return d, nil
 	} else {
 		if errors.Is(err, ErrNotReleased) {
-			return nil, ErrNotReleased
+			notReleased = true
 		}
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("获取分集失败：%w", ctx.Err())
@@ -541,7 +557,7 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 		return d, nil
 	} else {
 		if errors.Is(err, ErrNotReleased) {
-			return nil, ErrNotReleased
+			notReleased = true
 		}
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("获取分集失败：%w", ctx.Err())
@@ -570,6 +586,9 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 			return nil, fmt.Errorf("获取分集失败：%w", ctx.Err())
 		}
 		lastErr = err
+	}
+	if notReleased {
+		return nil, ErrNotReleased
 	}
 	return nil, fmt.Errorf("获取分集失败：%w", lastErr)
 }

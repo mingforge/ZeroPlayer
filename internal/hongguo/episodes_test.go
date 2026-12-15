@@ -289,11 +289,12 @@ func TestEpisodesReturnsErrNotReleasedWithoutFallingThroughTo404(t *testing.T) {
 		return jsonResponse(""), nil
 	})}
 
+	// UGC collections also report zero episodes here yet carry theirs in
+	// album_detail, so the chain must run to the end; the final error for a
+	// genuinely unreleased series stays ErrNotReleased (not a site 404).
+	_ = siteCalled
 	_, err := Episodes(context.Background(), sid)
 	if err != ErrNotReleased {
 		t.Fatalf("expected ErrNotReleased, got %v", err)
-	}
-	if siteCalled {
-		t.Fatal("should not fall through to website 404 for unreleased series")
 	}
 }

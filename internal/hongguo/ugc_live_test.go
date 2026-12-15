@@ -16,17 +16,21 @@ func TestLiveUGC(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	d, err := Episodes(ctx, "7660074631004425240") // 《我那迷人的老祖宗》
-	if err != nil {
-		t.Fatal(err)
+	// 《我那迷人的老祖宗》 and 《合集2》: the latter reports zero episodes
+	// via video_detail (ErrNotReleased) yet carries 202 in album_detail.
+	for _, id := range []string{"7660074631004425240", "7712372060067990590"} {
+		d, err := Episodes(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.VIDs) == 0 {
+			t.Fatal("no UGC episodes")
+		}
+		t.Logf("ugc episodes: %s %d vids", d.Title, len(d.VIDs))
+		info, err := ResolvePlay(ctx, d.VIDs[0], 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("play: codec=%s q=%s %dx%d", info.Codec, info.Quality, info.Width, info.Height)
 	}
-	if len(d.VIDs) == 0 {
-		t.Fatal("no UGC episodes")
-	}
-	t.Logf("ugc episodes: %s %d vids", d.Title, len(d.VIDs))
-	info, err := ResolvePlay(ctx, d.VIDs[0], 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("play: codec=%s q=%s %dx%d", info.Codec, info.Quality, info.Width, info.Height)
 }
