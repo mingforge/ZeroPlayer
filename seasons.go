@@ -203,7 +203,7 @@ func (a *app) refreshPlayerNav(album string) {
 // albumOf is the collection the series that plays is a season of, with
 // its seasons once known; none while there is one season only.
 func (a *app) albumOf() (string, *loaded[[]hongguo.Season]) {
-	if a.detail == nil || a.detail.AlbumID == "" {
+	if a.detail == nil || a.detail.AlbumID == "" || a.detail.AlbumID == a.detail.ID {
 		return "", nil
 	}
 	l := a.seasonsOf(a.detail.AlbumID, a.detail.Series)

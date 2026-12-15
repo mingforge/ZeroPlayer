@@ -743,7 +743,10 @@ func episodesViaAlbumDetail(ctx context.Context, seriesID string) (*Detail, erro
 		return nil, errors.New("合集详情接口未返回 UGC 分集")
 	}
 	rememberUGCVIDs(vids)
-	d := &Detail{VIDs: vids, AlbumID: seriesID}
+	// AlbumID stays empty: the collection is the series itself, not a
+	// season of a multi-season album. Setting it made the episode drawer
+	// offer a 系列剧 tab whose Seasons() load always failed for UGC.
+	d := &Detail{VIDs: vids}
 	d.ID = seriesID
 	d.Title = res.Data.Album.Title
 	d.Cover = res.Data.Album.Cover
