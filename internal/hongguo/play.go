@@ -685,15 +685,91 @@ func signedJSONWithDevice(ctx context.Context, api string, payload []byte, playb
 	}
 }
 
+// UGC collection episodes (content_type 1001) are keyed under "1001" in
+// mixed_video_id_map and identified by their per-episode series_id; the
+// "1004" routes answer 101000 for them (verified live 2026-12-15).
+var (
+	ugcVIDMu sync.RWMutex
+	ugcVIDs  = map[string]bool{}
+)
+
+func rememberUGCVIDs(vids []string) {
+	ugcVIDMu.Lock()
+	if len(ugcVIDs) > 4096 {
+		clear(ugcVIDs)
+	}
+	for _, v := range vids {
+		ugcVIDs[v] = true
+	}
+	ugcVIDMu.Unlock()
+}
+
+func isUGCVID(vid string) bool {
+	ugcVIDMu.RLock()
+	defer ugcVIDMu.RUnlock()
+	return ugcVIDs[vid]
+}
+
+func loadUGCVideoModel(ctx context.Context, vid string) (*videoInfo, error) {
+	select {
+	case playbackGate <- struct{}{}:
+		defer func() { <-playbackGate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	pb := activeProfile().raw.Playback
+	dev := playbackDevice
+	if dev == nil {
+		var err error
+		if dev, err = newDevice(ctx); err != nil {
+			return nil, err
+		}
+		playbackDevice = dev
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"biz_param": map[string]any{"detail_page_version": 0, "device_level": pb.MobileDeviceLevel,
+			"disable_digg_stat": false, "disable_video_relate_book": false,
+			"need_all_video_definition": true, "need_mp4_align": false,
+			"use_os_player": false, "use_server_dns": false, "video_platform": 1024},
+		"mixed_video_id_map": map[string]any{"1001": []string{vid}}, "dr_scene": "player",
+	})
+	req, err := signedMobileRequestURL(ctx, mobileVideoAPI, payload, dev, signingNow())
+	if err != nil {
+		return nil, err
+	}
+	body, err := doJSONRoute(req, "ugc_1001")
+	if err != nil {
+		return nil, err
+	}
+	model, err := parseVideoModel(body, vid)
+	if err == nil {
+		rememberUGCVIDs([]string{vid})
+	}
+	return model, err
+}
+
 // loadVideoModel uses v5 player signing for both POST and video_tab recovery.
 func loadVideoModel(ctx context.Context, vid string) (*videoInfo, error) {
+	if isUGCVID(vid) {
+		return loadUGCVideoModel(ctx, vid)
+	}
 	api := primaryMobileVideoAPI(activeProfile().raw.Playback)
 	body, err := signedJSON(ctx, api, mobileVideoPayloadForAPI(vid, api))
 	if err != nil {
 		return nil, err
 	}
-	return parseVideoModel(body, vid)
+	model, err := parseVideoModel(body, vid)
+	if errors.Is(err, errNoPlayInfo) && ctx.Err() == nil {
+		// A UGC episode reached without its collection (history, restart)
+		// is business-rejected by every 1004 route; try the 1001 key.
+		if umodel, uerr := loadUGCVideoModel(ctx, vid); uerr == nil {
+			return umodel, nil
+		}
+	}
+	return model, err
 }
+
+var errNoPlayInfo = errors.New("接口暂未提供本集播放信息")
 
 func parseVideoModel(body []byte, vid string) (*videoInfo, error) {
 	var res struct {
@@ -704,7 +780,7 @@ func parseVideoModel(body []byte, vid string) (*videoInfo, error) {
 		return nil, errors.New("播放接口返回无效数据")
 	}
 	if c := res.Code.String(); c != "" && c != "0" {
-		return nil, errors.New("接口暂未提供本集播放信息")
+		return nil, errNoPlayInfo
 	}
 	if nested, ok := res.Data["video_model_data"]; ok {
 		if err := json.Unmarshal(nested, &res.Data); err != nil {

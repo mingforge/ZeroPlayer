@@ -370,7 +370,7 @@ func TestResolvePlayModelShapes(t *testing.T) {
 		{"1004 object", `{"code":0,"data":{"1004":{"123":{"video_model":` + model + `}}}}`, false, 1},
 		{"1004 string", `{"code":0,"data":{"1004":{"123":{"video_model":` + string(encoded) + `}}}}`, false, 1},
 		{"video_model_data", `{"code":0,"data":{"video_model_data":{"123":{"video_model":` + model + `}}}}`, false, 1},
-		{"empty", ``, true, 6}, {"business error", `{"code":100103}`, true, 1},
+		{"empty", ``, true, 6}, {"business error", `{"code":100103}`, true, 2}, // +UGC 1001 probe
 		{"invalid JSON", `invalid`, true, 1}, {"invalid 1004", `{"data":{"1004":[]}}`, true, 1},
 		{"other episode", `{"code":0,"data":{"1004":{"456":{"video_model":` + model + `}}}}`, true, 1},
 		{"invalid model", `{"data":{"123":{"video_model":"invalid"}}}`, true, 1},
@@ -1104,7 +1104,8 @@ func TestV5VideoTabRecoveryBoundaries(t *testing.T) {
 		{name: "forbidden", status: 403, wantCalls: 2, wantRegisters: 1},
 		{name: "rate limited", status: 429, wantCalls: 2, wantRegisters: 1},
 		{name: "server error", status: 503, wantCalls: 2, wantRegisters: 1},
-		{name: "business rejection", status: 200, body: `{"code":110001}`, wantCalls: 2, wantRegisters: 1},
+		// Business rejection also probes the UGC 1001 key once.
+		{name: "business rejection", status: 200, body: `{"code":110001}`, wantCalls: 3, wantRegisters: 1},
 		{name: "invalid JSON", status: 200, body: `invalid`, wantCalls: 2, wantRegisters: 1},
 		{name: "wrong episode", status: 200, body: `{"data":{"video_model_data":{"456":{"video_model":{"video_list":[]}}}}}`, wantCalls: 2, wantRegisters: 1},
 		// Transport errors retry on the fallback host with a fresh

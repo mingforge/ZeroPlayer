@@ -201,7 +201,11 @@ func TestFullProfileFailuresAreBounded(t *testing.T) {
 			if tc.name == "empty" || tc.name == "network" {
 				wantRegisters, wantFull = 3, 2
 			}
-			if err == nil || registers != wantRegisters || legacy != 4 || full != wantFull {
+			wantLegacy := 4
+			if tc.name == "business rejection" {
+				wantLegacy = 5 // +UGC 1001 probe
+			}
+			if err == nil || registers != wantRegisters || legacy != wantLegacy || full != wantFull {
 				t.Fatalf("registers=%d legacy=%d full=%d err=%v", registers, legacy, full, err)
 			}
 			if tc.cancel && !errors.Is(err, context.Canceled) {

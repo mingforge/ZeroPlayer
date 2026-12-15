@@ -548,6 +548,15 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 		}
 		lastErr = err
 	}
+	if d, err := episodesViaAlbumDetail(ctx, seriesID); err == nil {
+		rememberSeriesVIDs(seriesID, d.VIDs)
+		return d, nil
+	} else {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("获取分集失败：%w", ctx.Err())
+		}
+		lastErr = err
+	}
 	for _, u := range []string{
 		SiteOrigin + "/player/" + seriesID,
 		SiteOrigin + "/detail?series_id=" + seriesID,
@@ -663,6 +672,65 @@ func episodesViaAppPreload(ctx context.Context, seriesID string) (*Detail, error
 		return nil, errors.New("剧集预加载接口未返回该剧集")
 	}
 	return parseAppSeriesVideoData(seriesID, entry.VideoData)
+}
+
+// episodesViaAlbumDetail covers UGC collections (content_type 1001, e.g.
+// AI漫剧合集): video_detail answers 101000 for them, but album_detail with
+// the collection id returns one entry per episode, each identified by its
+// own series_id (video_list[].vid is empty) — verified live 2026-12-15
+// with 《我那迷人的老祖宗》. Playback keys those ids under "1001" in
+// mixed_video_id_map instead of "1004".
+func episodesViaAlbumDetail(ctx context.Context, seriesID string) (*Detail, error) {
+	payload, _ := json.Marshal(map[string]any{
+		"album_id":               seriesID,
+		"biz_param":              map[string]any{"video_platform": 3},
+		"need_video_detail_info": true,
+		"series_ids":             []int64{},
+	})
+	api := activeProfile().raw.Playback.AppAPIBase + "/novel/player/album_detail/v1/"
+	body, err := signedJSON(ctx, api, payload)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Code flexString `json:"code"`
+		Data struct {
+			Album struct {
+				Title string   `json:"title"`
+				Cover string   `json:"cover"`
+				Intro string   `json:"intro"`
+				Count flexInt  `json:"episode_cnt"`
+				List  []struct {
+					SeriesIDStr flexString `json:"series_id_str"`
+					ContentType flexInt    `json:"content_type"`
+				} `json:"video_detail_list"`
+			} `json:"album_data"`
+		} `json:"data"`
+	}
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec.UseNumber()
+	if err := dec.Decode(&res); err != nil || (res.Code != "" && res.Code != "0") {
+		return nil, errors.New("合集详情接口响应无效")
+	}
+	var vids []string
+	for _, e := range res.Data.Album.List {
+		id := strings.TrimSpace(string(e.SeriesIDStr))
+		if int(e.ContentType) != 1001 || !vidPattern.MatchString(id) {
+			continue
+		}
+		vids = append(vids, id)
+	}
+	if len(vids) == 0 {
+		return nil, errors.New("合集详情接口未返回 UGC 分集")
+	}
+	rememberUGCVIDs(vids)
+	d := &Detail{VIDs: vids, AlbumID: seriesID}
+	d.ID = seriesID
+	d.Title = res.Data.Album.Title
+	d.Cover = res.Data.Album.Cover
+	d.Intro = res.Data.Album.Intro
+	d.EpisodeCount = len(vids)
+	return d, nil
 }
 
 func parseAppSeriesVideoData(seriesID string, v appSeriesVideoData) (*Detail, error) {
