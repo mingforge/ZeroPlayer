@@ -119,4 +119,20 @@ func TestLiveAudit(t *testing.T) {
 	}
 	sort.Strings(lines)
 	t.Logf("=== MATRIX ===\n%s", strings.Join(lines, "\n"))
+	// The audit used to be log-only, so a broad upstream breakage
+	// still produced a green probe. Individual sample failures can be
+	// legit (delisted series), but a high failure rate is a real
+	// regression and must turn the probe red.
+	total, failed := 0, 0
+	for _, st := range stats {
+		total += st[0]
+		failed += st[1] + st[2]
+	}
+	if total == 0 {
+		t.Fatal("audit collected no samples: every entry surface failed")
+	}
+	if failed*4 > total {
+		t.Fatalf("audit failure rate too high: %d/%d samples failed episodes/playback", failed, total)
+	}
+	t.Logf("audit failure rate: %d/%d", failed, total)
 }

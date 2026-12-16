@@ -164,11 +164,19 @@ func TestLiveSeasons(t *testing.T) {
 		}
 		t.Logf("%s album=%q", d.Title, d.AlbumID)
 		if d.AlbumID == "" {
+			// The pinned series is a known multi-season album; an empty
+			// AlbumID means season detection regressed, not a pass.
+			if id == "7701935931787316286" {
+				t.Fatal("known multi-season series lost its AlbumID")
+			}
 			continue
 		}
 		seasons, err := Seasons(ctx, d.Series, d.AlbumID)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if id == "7701935931787316286" && len(seasons) < 2 {
+			t.Fatalf("known multi-season series returned %d seasons", len(seasons))
 		}
 		for _, s := range seasons {
 			t.Logf("  第%d季 %s %s %s %s", s.Index, s.ID, s.Title, s.EpisodeLabel, s.Heat)
