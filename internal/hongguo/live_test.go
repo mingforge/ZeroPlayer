@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -75,6 +76,28 @@ func TestLive(t *testing.T) {
 	}
 }
 
+// skipIfSiteWAF makes the social probe non-blocking when the official
+// site answers with a WAF challenge page (HTTP 444, or HTTP 200 with no
+// router data) instead of the series page. That is an egress/IP
+// challenge on the website, not a playback-route failure, so the daily
+// probe must not go red for it.
+func skipIfSiteWAF(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		return
+	}
+	var se httpStatusError
+	if errors.As(err, &se) && se.Code == 444 {
+		t.Skipf("site WAF challenge (HTTP 444), non-blocking: %v", err)
+	}
+	msg := err.Error()
+	for _, marker := range []string{"页面未返回目录数据", "页面未找到剧集信息", "HTTP 444"} {
+		if strings.Contains(msg, marker) {
+			t.Skipf("site WAF challenge page, non-blocking: %v", err)
+		}
+	}
+}
+
 // go test -run LiveSocial ./internal/hongguo -v  (with ZEROPLAYER_LIVE=1)
 func TestLiveSocial(t *testing.T) {
 	if os.Getenv("ZEROPLAYER_LIVE") == "" {
@@ -85,6 +108,7 @@ func TestLiveSocial(t *testing.T) {
 	const id = "7503745441910017049"
 	info, err := Info(ctx, id)
 	if err != nil {
+		skipIfSiteWAF(t, err)
 		t.Fatal(err)
 	}
 	t.Logf("info: %.1f (%d) likes=%d favs=%d heat=%s first=%s cast=%d reviews=%d/%d %+v",
@@ -96,10 +120,12 @@ func TestLiveSocial(t *testing.T) {
 	}
 	ep, err := Episode(ctx, id, d.VIDs[1])
 	if err != nil {
+		skipIfSiteWAF(t, err)
 		t.Fatal(err)
 	}
 	t.Logf("episode 2: likes=%d reviews=%d/%d", ep.Likes, len(ep.Reviews.Items), ep.Reviews.Total)
 	if _, err := Episode(ctx, id, d.VIDs[40]); err != ErrLocked {
+		skipIfSiteWAF(t, err)
 		t.Fatalf("episode 41: %v, want ErrLocked", err)
 	}
 }
