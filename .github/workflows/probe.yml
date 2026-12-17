@@ -5,6 +5,12 @@ name: Probe
 # dead routes during normal playback, so each path is exercised alone
 # and compared against the all-pass baseline. A red run means some
 # path flipped from pass to fail even if playback still works.
+#
+# The full audit (TestLiveAudit, ~120 samples) runs last in its own
+# job on a separate runner: its request volume can trip the
+# service's risk control for the runner IP, which used to poison
+# every route test after it in the same run. Routes go first and
+# report on their own; the audit can no longer mask them.
 
 on:
   workflow_dispatch:
@@ -27,6 +33,24 @@ jobs:
           ZEROPLAYER_LIVE: "1"
         run: |
           # One retry absorbs transient network flakes; a path that
-          # fails twice is reported as broken.
-          CGO_ENABLED=0 go test ./internal/hongguo/ -run 'TestLive' -v -count=1 -timeout 15m || \
-          CGO_ENABLED=0 go test ./internal/hongguo/ -run 'TestLive' -v -count=1 -timeout 15m
+          # fails twice is reported as broken. The audit is excluded
+          # here and runs in the audit job below.
+          CGO_ENABLED=0 go test ./internal/hongguo/ -run 'TestLive' -skip 'TestLiveAudit' -v -count=1 -timeout 15m || \
+          CGO_ENABLED=0 go test ./internal/hongguo/ -run 'TestLive' -skip 'TestLiveAudit' -v -count=1 -timeout 15m
+
+  audit:
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Live full audit
+        env:
+          ZEROPLAYER_LIVE: "1"
+        run: |
+          # No retry: re-running the audit doubles the request
+          # volume that trips risk control in the first place.
+          CGO_ENABLED=0 go test ./internal/hongguo/ -run 'TestLiveAudit' -v -count=1 -timeout 15m
