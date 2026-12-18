@@ -245,14 +245,21 @@ func fullMobileMedusaEnv(m5 MedusaV5Profile, channel, versionName string, dev *d
 }
 
 // fullMobileMedusaMessage builds the full-mobile V5 protobuf message
-// (spec §4.1): counters (1:1, 2:694367, 3:694367, 5:694367), no field
-// 16, field 21 and state JSON are the full-mobile profile values.
+// (spec §4.1): counters (1:1, 2:694367, 3:694367, 5:694367), field 16
+// carries the device token (SDI token when exchanged, else the process
+// nonce token, same as mobile — the gateway started rejecting the
+// tokenless form with empty 200s on 2026-12-18), field 21 and state
+// JSON are the full-mobile profile values.
 func fullMobileMedusaMessage(prof *resolvedProfile, m5 MedusaV5Profile, q url.Values, qh, proof []byte, ts uint32, dev *device, now time.Time) []byte {
 	env := fullMobileMedusaEnv(m5, q.Get("channel"), q.Get("version_name"), dev, now)
 	flags := medusaFlags()
+	deviceToken := v5DeviceToken(signingNonce)
+	if dev.sdiToken != "" {
+		deviceToken = dev.sdiToken
+	}
 	return proto(sf(1, prof.magic), sf(2, 5), sf(3, random32()), sf(4, "8662"), sf(5, dev.DeviceID), sf(6, m5.License),
 		sf(7, q.Get("version_name")), sf(8, m5.SDKVersion), sf(9, m5.SDKCode), sf(10, flags), sf(12, ts), sf(13, proof), sf(14, qh[:6]),
-		sf(15, proto(sf(1, 1), sf(2, 694367), sf(3, 694367), sf(5, 694367))), sf(17, ts), sf(20, "none"), sf(21, m5.FullField21Status), sf(23, env), sf(24, m5.FullStateJSON))
+		sf(15, proto(sf(1, 1), sf(2, 694367), sf(3, 694367), sf(5, 694367))), sf(16, deviceToken), sf(17, ts), sf(20, "none"), sf(21, m5.FullField21Status), sf(23, env), sf(24, m5.FullStateJSON))
 }
 
 // buildFullMobileMedusa is the real-device V5 Medusa envelope shared by
