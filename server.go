@@ -139,13 +139,20 @@ func (s *mediaServer) episodeDanmaku(seriesID, vid string) ([]hongguo.Danmaku, e
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
+			began := time.Now()
+			diagf("danmaku", "fetch start series=%s vid=%s", seriesID, vid)
 			e.items, e.err = fetchDanmaku(ctx, seriesID, vid)
 			e.at = time.Now()
+			diagf("danmaku", "fetch done vid=%s items=%d err=%v dur=%s", vid, len(e.items), e.err, time.Since(began).Round(time.Millisecond))
 			close(e.done)
 		}()
 	}
 	s.mu.Unlock()
+	waitBegan := time.Now()
 	<-e.done
+	if waited := time.Since(waitBegan); waited > 50*time.Millisecond {
+		diagf("danmaku", "request vid=%s waited=%s items=%d", vid, waited.Round(time.Millisecond), len(e.items))
+	}
 	return e.items, e.err
 }
 
@@ -165,9 +172,11 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 		}
 		_, _ = strings.NewReplacer("{{MUTED}}", muted,
 			"{{HOST_FS}}", strconv.FormatBool(s.hostFS.Load()),
-			"{{CUSTOM}}", strconv.FormatBool(customControls())).WriteString(w, playerHTML)
+			"{{CUSTOM}}", strconv.FormatBool(customControls()),
+			"{{DIAG}}", strconv.FormatBool(diagEnabled())).WriteString(w, playerHTML)
 	})
 	mux.HandleFunc("GET /media/{file}", s.media)
+	mux.HandleFunc("POST /diag", diagHandler)
 	mux.HandleFunc("GET /current", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		cur := s.current
@@ -469,6 +478,23 @@ const playerHTML = `<!doctype html>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#fff;
   font-family:-apple-system,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;-webkit-user-select:none;user-select:none}
 video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000;outline:none}
+/* On Windows, Chromium promotes a hardware-decoded <video> onto a
+   DirectComposition overlay plane. On some series at the original
+   window size that plane presented above the whole page: the video
+   played while every overlay (bottom bar, danmaku, HUD) was
+   hit-testable and computed visible yet never drawn, until a
+   maximize/resize rebuilt the surface (real-machine debug.log
+   2026-12-19: fps 75, barOp 1, danmaku live, nothing on screen).
+   A hair of filter and opacity, invisible to the eye, makes the
+   video need blending and keeps it in the page's own compositing,
+   under the overlays where it belongs. Only streams that omit a
+   colour description need it — Chromium guesses their DXGI colour
+   space, and the guessed overlay plane is the one that mislayers;
+   a stream that declares BT.709 keeps the direct overlay path and
+   its zero compositing cost. The app reads the header and says
+   which (status colorDesc); unknown counts as missing, the safe
+   side, so both <video>s start with the class. */
+body.win video.nooverlay{filter:brightness(1.001);opacity:.999}
 /* In compact mode the video covers the window: while the window is being
    dragged its aspect is arbitrary (the snap only runs once the drag
    settles), and cover fills it with no black bars; once the snap
@@ -479,13 +505,14 @@ body.compact video{object-fit:cover}
    only shows or doesn't. */
 #v2{opacity:0;will-change:opacity;pointer-events:none}
 #v2.shown{opacity:1;pointer-events:auto}
+body.win #v2.shown.nooverlay{opacity:.999}
 /* the last frame of an episode, held while the next one starts */
 #freeze{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;will-change:opacity}
 #freeze.show{opacity:1}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 .side{position:fixed;top:50%;width:48px;height:72px;margin-top:-56px;border-radius:12px;
-  background:rgba(0,0,0,.42);-webkit-backdrop-filter:blur(14px) saturate(1.4);display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:2px;opacity:0;transition:opacity .25s,background .15s,transform .15s;pointer-events:none}
+  background:rgba(0,0,0,.42);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;opacity:0;transition:opacity .15s,background .15s,transform .15s;pointer-events:none}
 body.active .side{opacity:1;pointer-events:auto}
 .side:hover{background:rgba(229,9,20,.92)}
 .side:active{transform:scale(.94)}
@@ -506,7 +533,7 @@ body.active .side{opacity:1;pointer-events:auto}
 .pill.primary{background:#fff;color:#000}
 .pill[hidden]{display:none}
 #hold{position:fixed;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:7px 16px;border-radius:18px;
-  background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(12px);font-size:14px;font-weight:700;opacity:0;transition:opacity .15s;pointer-events:none}
+  background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);font-size:14px;font-weight:700;opacity:0;transition:opacity .15s;pointer-events:none}
 #hold.show{opacity:1}
 #hold i{font-style:normal;letter-spacing:-3px;animation:pulse .8s ease-in-out infinite}
 #hold svg{width:14px;height:14px;display:none}
@@ -517,8 +544,11 @@ body.active .side{opacity:1;pointer-events:auto}
 #dm{position:fixed;left:0;right:0;top:0;height:46%;overflow:hidden;pointer-events:none;contain:strict}
 body.nodm #dm{display:none}
 #dm span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:700;line-height:1;will-change:transform;
-  text-shadow:0 0 1px #000,0 0 1px #000,0 1px 2px rgba(0,0,0,.8);opacity:.92}
+  text-shadow:0 0 1px #000,0 0 1px #000,0 1px 2px rgba(0,0,0,.8);opacity:var(--dm-op,.92)}
 #dm span b{font-weight:400;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;padding:0 .05em;text-shadow:none}
+#diag{position:fixed;left:8px;top:8px;z-index:99;padding:6px 8px;border-radius:8px;background:rgba(0,0,0,.55);
+  font:11px/1.5 ui-monospace,Consolas,monospace;color:#9fe870;white-space:pre;pointer-events:none}
+#diag.off{display:none}
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 16px;border-radius:10px;background:rgba(0,0,0,.75);
   font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none}
 #toast.show{opacity:1}
@@ -527,11 +557,15 @@ body.nodm #dm{display:none}
 body.custom #bar{display:grid}
 body.custom .side{display:none}
 body.custom:not(.active){cursor:none}
+/* Frosted glass over the video. It stays: the invisible-overlay
+   fault was the video overlay plane covering the page (see
+   video.nooverlay above), not the glass; a no-glass build
+   failed the same way on the real machine. */
 #bar{position:fixed;left:12px;right:12px;bottom:12px;grid-template-columns:1fr auto;grid-template-areas:"s s" "l r";
   align-items:center;column-gap:8px;padding:4px 8px 6px;border-radius:20px;background:rgba(36,36,38,.62);
-  -webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);
+  -webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);isolation:isolate;
   box-shadow:0 8px 30px rgba(0,0,0,.35),inset 0 0 0 .5px rgba(255,255,255,.12);
-  opacity:0;transition:opacity .25s;pointer-events:none}
+  opacity:0;transition:opacity .15s;pointer-events:none;will-change:opacity;transform:translateZ(0)}
 body.active #bar{opacity:1;pointer-events:auto}
 .grp{display:flex;align-items:center;gap:4px}
 #bl{grid-area:l} #br{grid-area:r} #seek{grid-area:s;display:flex;align-items:center;min-width:0;padding:0 8px}
@@ -580,16 +614,29 @@ body.nodm #dmb{opacity:.45}
 .menu .br{font-size:11px;font-weight:600;color:rgba(255,255,255,.55);font-variant-numeric:tabular-nums}
 .menu .hint{padding:4px 12px 6px;font-size:11px;font-weight:600;color:rgba(255,255,255,.5)}
 .wrap{position:relative}
+#dmmenu{left:0;right:auto;width:236px;padding:10px 12px;gap:2px}
+#dmmenu button{padding:6px 10px}
+#dmmenu button.on::before{display:none}
+#dmmenu .dmwide{display:flex;align-items:center;justify-content:space-between;width:100%}
+#dmmenu .dmwide .st{font-size:12px;font-weight:700;color:rgba(255,255,255,.55)}
+#dmmenu .dmwide .st.on{color:#ff5a62}
+#dmmenu .dmsec{margin-top:8px;font-size:11px;font-weight:700;color:rgba(255,255,255,.5)}
+#dmmenu .dmrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+#dmmenu .chip{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;
+  background:rgba(255,255,255,.08);font-size:12px;font-weight:600;color:rgba(255,255,255,.85)}
+#dmmenu .chip:hover{background:rgba(255,255,255,.16)}
+#dmmenu .chip.on{background:rgba(255,255,255,.2);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.45)}
+#dmmenu .chip i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
 .fs-exit,body.full .fs-enter{display:none} body.full .fs-exit{display:block}
 .pl-pause,body.playing .pl-play{display:none} body.playing .pl-pause{display:block}
 .vo-off,body.muted .vo-on{display:none} body.muted .vo-off{display:block}
 /* --- the episode's title over the top left in full screen, with the
    controls; a click opens its panel beside the player --- */
 #ftitle{position:fixed;left:16px;top:16px;max-width:calc(50% - 110px);display:none;padding:9px 16px;border-radius:12px;
-  background:rgba(36,36,38,.62);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);
+  background:rgba(36,36,38,.62);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);isolation:isolate;
   box-shadow:0 8px 30px rgba(0,0,0,.35),inset 0 0 0 .5px rgba(255,255,255,.12);
   font-size:20px;font-weight:700;line-height:1.35;text-align:left;white-space:pre;overflow:hidden;text-overflow:ellipsis;
-  opacity:0;transition:opacity .25s,background .15s;pointer-events:none}
+  opacity:0;transition:opacity .15s,background .15s;pointer-events:none;will-change:opacity;transform:translateZ(0)}
 body.full.hostfs #ftitle:not(:empty){display:block}
 body.full.active #ftitle{opacity:1;pointer-events:auto}
 #ftitle:hover{background:rgba(64,64,66,.78)}
@@ -611,7 +658,7 @@ body.clear{cursor:none}
 @media (max-width:760px){ #prevbtn,#nextbtn{display:none} }
 @media (max-width:680px){ #epbtn{display:none} }
 @media (max-width:620px){ #cmbtn{display:none} }
-@media (max-width:560px){ #dmb{display:none} }
+@media (max-width:560px){ #dmwrap{display:none} }
 @media (max-width:500px){ #spdwrap{display:none} }
 @media (max-width:450px){ #qwrap{display:none} }
 @media (max-width:400px){ #clearbtn{display:none} }
@@ -620,11 +667,11 @@ body.clear{cursor:none}
    is its main control: prev/next stay, and the danmaku chip gives
    way first instead. */
 body.compact #prevbtn:not([hidden]),body.compact #nextbtn:not([hidden]){display:flex}
-@media (max-width:760px){ body.compact #dmb{display:none} }
+@media (max-width:760px){ body.compact #dmwrap{display:none} }
 </style></head>
 <body>
-<video id="v" controls playsinline preload="auto"></video>
-<video id="v2" playsinline preload="auto"></video>
+<video id="v" class="nooverlay" controls playsinline preload="auto"></video>
+<video id="v2" class="nooverlay" playsinline preload="auto"></video>
 <canvas id="freeze"></canvas>
 <button class="side" id="prev" title="上一集 (Shift+←)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>上一集</span></button>
 <button class="side" id="next" title="下一集 (Shift+→)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg><span>下一集</span></button>
@@ -640,6 +687,7 @@ body.compact #prevbtn:not([hidden]),body.compact #nextbtn:not([hidden]){display:
   <div style="display:flex;gap:12px"><button class="pill" id="replay">重播</button><button class="pill primary" id="endnext">下一集</button></div>
 </div>
 <div id="toast"></div>
+<div id="diag" class="off"></div>
 <button id="ftitle" title="剧集信息与选集"></button>
 <div id="bar">
   <div class="grp" id="bl">
@@ -647,7 +695,7 @@ body.compact #prevbtn:not([hidden]),body.compact #nextbtn:not([hidden]){display:
     <button class="cb" id="prevbtn" title="上一集 (Shift+←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
     <button class="cb" id="nextbtn" title="下一集 (Shift+→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
     <span class="time"><span id="tcur">0:00</span> / <span id="tdur">0:00</span></span>
-    <button class="cb" id="dmb" title="弹幕 (D)">弹</button>
+    <div class="wrap" id="dmwrap"><button class="cb" id="dmb" title="弹幕设置 (D 开关)">弹</button><div class="menu" id="dmmenu"></div></div>
   </div>
   <div id="seek"><div class="track" id="prog"><div class="rail"></div><div class="buf"></div><div class="fill"></div><div class="knob"></div><div class="tip"></div></div></div>
   <div class="grp" id="br">
@@ -665,11 +713,20 @@ body.compact #prevbtn:not([hidden]),body.compact #nextbtn:not([hidden]){display:
 <div id="hold">2x 快进中 <i>▶▶</i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
 <script>
 const $ = id => document.getElementById(id);
+if (/Windows/.test(navigator.userAgent)) document.body.classList.add('win');
 // v is the <video> that plays. The other holds the next episode, ready:
 // see takeSpare. onV listens to whichever plays.
 let v = $('v');
 const onV = (type, fn) => { for (const el of [$('v'), $('v2')]) el.addEventListener(type, e => { if (e.target === v) fn(e); }); };
-const MUTED = {{MUTED}}, CUSTOM = {{CUSTOM}};
+// setOverlay keeps a <video> out of Windows overlay promotion
+// unless its stream declares a colour description (see the
+// video.nooverlay CSS). Each element carries its own episode's
+// verdict, so the spare and the playing video never share state.
+function setOverlay(el, colorDesc) {
+  el.classList.toggle('nooverlay', !colorDesc);
+  dlog('overlay', 'el=' + el.id + ' colorDesc=' + !!colorDesc + ' nooverlay=' + el.classList.contains('nooverlay'));
+}
+const MUTED = {{MUTED}}, CUSTOM = {{CUSTOM}}, DIAG = {{DIAG}};
 let HOST_FS = {{HOST_FS}}; // the app puts the player in full screen, with its panel
 let cur = null, token = 0, sent = false;
 let compactKey = () => {}; // the compact-mode button, once the controls exist
@@ -685,15 +742,106 @@ function report(ended) {
 }
 const clock = s => { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const post = path => fetch(path, {method: 'POST'}).catch(() => {});
+// --- diagnostics: batched log lines to /diag (data/debug.log) and a
+// small HUD (backquote toggles). Records what the wake failure
+// actually does on the real machine instead of guessing: rAF rate
+// and worst frame gap, long tasks, interval drift, visibility,
+// mousemove -> class -> computed opacity, danmaku load timing,
+// /status poll cost. ---
+const diagQ = [];
+function dlog(ev, data) {
+  if (!DIAG) return;
+  diagQ.push(new Date().toISOString().slice(11, 23) + ' ' + ev + (data ? ' ' + data : ''));
+  if (diagQ.length >= 40) diagFlush();
+}
+function diagFlush() {
+  if (!diagQ.length) return;
+  const body = diagQ.splice(0).join('\n');
+  fetch('/diag', {method: 'POST', body: body, keepalive: true}).catch(() => {});
+}
+setInterval(diagFlush, 1000);
+addEventListener('beforeunload', diagFlush);
+const diag = {fps: 0, gapMax: 0, longMax: 0, longN: 0, driftMax: 0, lastMove: 0, moveX: 0, moveY: 0,
+  pollN: 0, pollMs: 0, pollPhase: '', hud: false};
+let diagFrames = 0, diagFrameT = performance.now(), diagLastFrame = 0;
+const diagRaf = t => {
+  requestAnimationFrame(diagRaf);
+  diagFrames++;
+  if (diagLastFrame) diag.gapMax = Math.max(diag.gapMax, t - diagLastFrame);
+  diagLastFrame = t;
+  if (t - diagFrameT >= 1000) {
+    diag.fps = Math.round(diagFrames * 1000 / (t - diagFrameT));
+    diagFrames = 0; diagFrameT = t;
+  }
+};
+requestAnimationFrame(diagRaf);
+let diagTickT = performance.now();
+setInterval(() => {
+  const t = performance.now();
+  diag.driftMax = Math.max(diag.driftMax, t - diagTickT - 50);
+  diagTickT = t;
+}, 50);
+try {
+  new PerformanceObserver(list => {
+    for (const e of list.getEntries()) {
+      diag.longN++; diag.longMax = Math.max(diag.longMax, Math.round(e.duration));
+      dlog('longtask', 'dur=' + Math.round(e.duration) + 'ms');
+    }
+  }).observe({entryTypes: ['longtask']});
+} catch (_) {}
+const barOpacity = () => { const b = $('bar'); if (!b) return '?'; const cs = getComputedStyle(b); return cs.opacity + '/' + cs.visibility + '/' + cs.display; };
+function diagSnap() {
+  if (!DIAG && !diag.hud) return;
+  const px = typeof playingPx === 'function' ? playingPx() : 0;
+  const q = (typeof quals !== 'undefined' ? quals : []).find(o => qpx(o) === px);
+  const line = 'snap ep=' + (cur ? cur.ep + '/' + cur.total : '-') + ' title=' + (cur ? cur.title : '')
+    + ' stage=' + innerWidth + 'x' + innerHeight + ' dpr=' + devicePixelRatio
+    + ' vis=' + document.visibilityState + ' fps=' + diag.fps + ' gapMax=' + Math.round(diag.gapMax)
+    + ' longMax=' + diag.longMax + ' longN=' + diag.longN + ' driftMax=' + Math.round(diag.driftMax)
+    + ' chrome=' + chromeOn + ' barOp=' + barOpacity() + ' body=' + document.body.className
+    + ' v.rs=' + v.readyState + ' v.t=' + v.currentTime.toFixed(1) + '/' + (isFinite(v.duration) ? v.duration.toFixed(1) : '?')
+    + ' v.paused=' + v.paused + ' v.size=' + v.videoWidth + 'x' + v.videoHeight
+    + ' tier=' + px + 'p codec=' + (q && q.codec ? q.codec : '?') + ' bitrate=' + (q ? qbr(q) : 0)
+    + ' dm.on=' + dm.on + ' dm.items=' + dm.items.length + ' dm.next=' + dm.next + ' dm.live=' + dm.live.size
+    + ' poll.n=' + diag.pollN + ' poll.ms=' + diag.pollMs + ' poll.phase=' + diag.pollPhase;
+  dlog(line);
+  const hud = $('diag');
+  hud.classList.toggle('off', !diag.hud);
+  if (diag.hud) hud.textContent = 'DIAG fps=' + diag.fps + ' gap=' + Math.round(diag.gapMax)
+    + '\nlong=' + diag.longMax + ' drift=' + Math.round(diag.driftMax) + ' vis=' + document.visibilityState
+    + '\nstage=' + innerWidth + 'x' + innerHeight + ' dpr=' + devicePixelRatio
+    + '\nchrome=' + chromeOn + ' barOp=' + barOpacity()
+    + '\nv.rs=' + v.readyState + ' t=' + v.currentTime.toFixed(1) + ' paused=' + v.paused
+    + '\ndm.on=' + dm.on + ' items=' + dm.items.length + ' live=' + dm.live.size;
+  diag.gapMax = 0; diag.longMax = 0; diag.driftMax = 0;
+}
+setInterval(diagSnap, 1000);
+document.addEventListener('keydown', e => {
+  if (e.code === 'Backquote') { diag.hud = !diag.hud; store.set('diagHud', diag.hud); $('diag').classList.toggle('off', !diag.hud); dlog('hud', 'on=' + diag.hud); }
+}, true);
+dlog('page-load', 'stage=' + innerWidth + 'x' + innerHeight + ' dpr=' + devicePixelRatio + ' ua=' + navigator.userAgent);
 // setActive shows or hides the controls, and tells the app, so the
 // compact title bar's buttons follow the bottom bar. Only changes
-// are reported: wake() runs on every pointer move.
+// are reported: wake() runs on every pointer move. The class and
+// the bar's opacity are re-asserted on every call, not just on a
+// change, and showing sets the opacity outright instead of relying
+// on the transition. State and paint must not drift apart.
 let chromeOn = false;
 function setActive(on) {
-  if (on === chromeOn) return;
+  const changed = on !== chromeOn;
   chromeOn = on;
   document.body.classList.toggle('active', on);
-  post('/chrome?to=' + (on ? 'on' : 'off'));
+  const bar = $('bar');
+  if (bar) {
+    bar.style.opacity = on ? '1' : '';
+  }
+  if (changed) {
+    post('/chrome?to=' + (on ? 'on' : 'off'));
+    const sinceMove = diag.lastMove ? Math.round(performance.now() - diag.lastMove) : -1;
+    dlog('chrome', 'on=' + on + ' sinceMove=' + sinceMove + 'ms at=' + diag.moveX + ',' + diag.moveY + ' barOp.now=' + barOpacity());
+    requestAnimationFrame(() => dlog('chrome', 'on=' + on + ' barOp.raf=' + barOpacity()));
+    setTimeout(() => dlog('chrome', 'on=' + on + ' barOp.250ms=' + barOpacity() + ' fps=' + diag.fps), 250);
+  }
 }
 const show = (id, on) => { $(id).hidden = !on; };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1400); }
@@ -727,6 +875,7 @@ function setMetadata(info) {
 }
 function load(info) {
   if (!info || !info.vid) return;
+  dlog('load', 'ep=' + info.ep + '/' + info.total + ' title=' + info.title + ' vid=' + info.vid + ' key=' + (info.key || info.vid));
   qAuto = !info.quality; // 0 is automatic
   info.key = info.key || info.vid;
   hold.lockable = !!info.holdLock;
@@ -743,6 +892,7 @@ function load(info) {
   const seamless = advancing && cur && info.ep === cur.ep + 1;
   if (!seamless) unfreeze();
   cur = info; sent = false; const my = ++token;
+  v.classList.add('nooverlay'); // until poll confirms this stream's colour description
   $('ltitle').textContent = '第 ' + info.ep + ' 集';
   $('lsub').textContent = switching ? '正在切换至 ' + switching.label + '…' : '正在获取片源…';
   $('lprog').hidden = true;
@@ -806,6 +956,10 @@ function preroll(info) {
   dropSpare();
   if (info.start > 3) return; // it picks up mid-episode: a seek is no faster than a load
   spare.info = info;
+  spare.el.classList.add('nooverlay');
+  fetch('/status?v=' + info.key).then(r => r.json()).then(st => {
+    if (spare.info === info) setOverlay(spare.el, st.colorDesc);
+  }).catch(() => {});
   spare.el.src = '/media/' + info.key + '.mp4';
   spare.el.load();
   if (info.seriesId && info.vid) fetch('/danmaku?s=' + info.seriesId + '&v=' + info.vid).catch(() => {});
@@ -824,6 +978,7 @@ const spareFits = info => spare.info && spare.info.key === info.key && spare.el.
 // one that is starting, by some 300 ms in WebKit. When ending, it is heard
 // to its end; otherwise it falls silent now.
 function takeSpare(info, ending) {
+  dlog('takeSpare', 'ep=' + info.ep + ' ending=' + !!ending);
   const old = v, next = spare.el;
   next.muted = old.muted; next.volume = old.volume;
   next.playbackRate = hold.on ? HOLD_RATE : store.get('speed', 1);
@@ -836,6 +991,9 @@ function takeSpare(info, ending) {
   advancing = true; // no controls until it shows: firstFrame
   show('loading', false); show('error', false); show('ended', false);
   dmLoad(info); refreshNav(); setMetadata(info);
+  fetch('/status?v=' + info.key).then(r => r.json()).then(st => {
+    if (cur === info) setOverlay(v, st.colorDesc);
+  }).catch(() => {});
   v.dispatchEvent(new Event('loadedmetadata')); // it had that as the spare: its rate, size and controls
   v.play().catch(() => {});
   let timer = 0;
@@ -877,11 +1035,15 @@ onV('timeupdate', () => {
 async function poll(my) {
   if (my !== token) return;
   let st;
+  const pollBegan = performance.now();
   try { st = await (await fetch('/status?v=' + cur.key)).json(); } catch (_) { st = {phase: 'resolving'}; }
+  diag.pollN++; diag.pollMs = Math.round(performance.now() - pollBegan);
+  if (st.phase !== diag.pollPhase) { dlog('poll', 'phase=' + diag.pollPhase + '->' + st.phase + ' ms=' + diag.pollMs + ' stream=' + !!st.stream + ' quality=' + (st.quality || '')); diag.pollPhase = st.phase; }
   if (my !== token) return;
   if (st.qualities && st.qualities.length) quals = st.qualities;
   if (st.phase === 'ready' || st.stream) {
     show('loading', false);
+    setOverlay(v, st.colorDesc);
     v.src = '/media/' + cur.key + '.mp4';
     v.play().catch(() => {});
     return;
@@ -948,6 +1110,27 @@ document.addEventListener('webkitfullscreenchange', fsChanged);
 const DM_SECONDS = 8; // of video, to cross the picture
 const dm = { vid: '', items: [], next: 0, lastTime: 0, on: store.get('danmaku', true), token: 0, live: new Set(), lanes: [], recent: new Map() };
 const dmLayer = $('dm');
+// Danmaku style the user chose: size scale, colour, opacity. The
+// defaults are the look danmaku always had — stage-scaled size, the
+// comment's own colour, 92% opacity (the 100% step) — so nothing
+// changes until the user picks something in the 弹 menu.
+const DM_SIZES = [['小', 0.8], ['中', 1], ['大', 1.25], ['特大', 1.5]];
+const DM_COLORS = [['原色', ''], ['白', '#ffffff'], ['黄', '#ffe14d'], ['粉', '#ffb3d9'], ['青', '#7fe7dc'], ['绿', '#9fe870']];
+const DM_OPS = [0.5, 0.7, 0.85, 1];
+const dmPick = (list, v, d) => list.some(x => (Array.isArray(x) ? x[1] : x) === v) ? v : d;
+const dmStyle = {
+  size: dmPick(DM_SIZES, store.get('danmakuSize', 1), 1),
+  color: dmPick(DM_COLORS, store.get('danmakuColor', ''), ''),
+  op: dmPick(DM_OPS, store.get('danmakuOpacity', 1), 1),
+};
+const dmColor = orig => dmStyle.color || orig || '#fff';
+// dmApplyStyle restyles the danmaku already on screen, so a change
+// in the menu is seen at once, not from the next comment.
+function dmApplyStyle() {
+  dmLayer.style.setProperty('--dm-op', String(0.92 * dmStyle.op));
+  const size = dmSize() + 'px';
+  for (const el of dmLayer.children) { el.style.fontSize = size; el.style.color = dmColor(el.dataset.c); }
+}
 function dmVideoReady() {
   return !!(cur && dm.vid === cur.vid && v.readyState >= 1 && v.getAttribute('src') === '/media/' + cur.key + '.mp4');
 }
@@ -962,6 +1145,8 @@ function dmSeek() {
 }
 async function dmLoad(info) {
   const my = ++dm.token;
+  const dmBegan = performance.now();
+  dlog('dmLoad', 'start ep=' + info.ep + ' vid=' + info.vid + ' dm.on=' + dm.on);
   dm.vid = info.vid || ''; dm.items = []; dmSeek();
   if (!info.seriesId) return;
   try {
@@ -969,7 +1154,8 @@ async function dmLoad(info) {
     if (my !== dm.token) return;
     dm.vid = info.vid || '';
     dm.items = r.items || []; dmSeek();
-    $('dmb').title = r.error && !dm.items.length ? '弹幕暂不可用 (D)' : '弹幕 (D)';
+    dlog('dmLoad', 'done items=' + dm.items.length + ' err=' + (r.error || '') + ' dur=' + Math.round(performance.now() - dmBegan) + 'ms v.t=' + v.currentTime.toFixed(1));
+    $('dmb').title = r.error && !dm.items.length ? '弹幕暂不可用 (D 开关)' : '弹幕设置 (D 开关)';
   } catch (_) {}
 }
 // The app's emoticons come as text, "[捂脸]", with no picture: each known
@@ -997,7 +1183,7 @@ function dmFill(el, text) {
   }
   if (last < text.length) el.append(text.slice(last));
 }
-function dmSize() { const h = innerHeight; return Math.round(Math.max(14, Math.min(26, h / 26))); }
+function dmSize() { const h = innerHeight; return Math.round(Math.max(14, Math.min(26, h / 26)) * dmStyle.size); }
 function dmShoot(item) {
   // The API repeats a comment at nearly the same time: show it once.
   const seen = dm.recent.get(item.text);
@@ -1008,7 +1194,7 @@ function dmShoot(item) {
   const lanes = Math.max(1, Math.floor(dmLayer.clientHeight / laneH));
   if (dm.live.size >= 80) return;
   const el = document.createElement('span');
-  dmFill(el, item.text); el.style.fontSize = size + 'px'; el.style.color = item.color || '#fff';
+  dmFill(el, item.text); el.style.fontSize = size + 'px'; el.dataset.c = item.color || ''; el.style.color = dmColor(item.color);
   dmLayer.appendChild(el);
   const w = el.offsetWidth, now = v.currentTime, speed = (W + w) / DM_SECONDS;
   let lane = -1;
@@ -1027,19 +1213,48 @@ function dmShoot(item) {
   dm.live.add(a);
   a.onfinish = a.oncancel = () => { dm.live.delete(a); el.remove(); };
 }
+// dmTick shoots the danmaku whose moment has come. It is driven by
+// rAF, by a plain interval, and by the video's timeupdate: rAF alone
+// is not to be trusted — when the compositor stalls or throttles
+// the page (the bottom bar hit-testable yet invisible, cured by a
+// resize or maximize), rAF can slow to a crawl or stop while the
+// video plays on, and a fixed lateness drop then discards every
+// danmaku for the whole episode. The interval keeps the cadence,
+// and the lateness allowance follows the actual gap between ticks,
+// so a slow tick still shoots what is current instead of skipping
+// the episode. At most two shoot per ordinary tick — after a stall
+// the whole backlog used to burst out at once — a few more after a
+// long gap, placed by the lane picker either way.
+let dmLastTick = 0;
 function dmTick() {
-  requestAnimationFrame(dmTick);
+  const now = performance.now();
+  if (now - dmLastTick < 50) return; // the three drivers share one cadence
+  const gap = dmLastTick ? (now - dmLastTick) / 1000 : 0;
+  dmLastTick = now;
   if (!dm.on || v.paused || v.seeking || !dm.items.length || !dmVideoReady()) return;
   const t = v.currentTime;
   if (t < dm.lastTime - 0.5) dmSeek();
   dm.lastTime = t;
-  // Those just passed; those left far behind, as after a stall, are skipped.
+  const late = Math.min(4, Math.max(1.2, gap * 1.5));
+  const cap = gap > 1 ? 6 : 2;
+  let shot = 0;
   while (dm.next < dm.items.length && dm.items[dm.next].time <= t) {
-    const it = dm.items[dm.next++];
-    if (t - it.time < 1) dmShoot(it);
+    const it = dm.items[dm.next];
+    if (t - it.time >= late) { dm.next++; continue; }
+    if (shot >= cap) break;
+    dm.next++; shot++;
+    dmShoot(it);
   }
 }
-requestAnimationFrame(dmTick);
+const dmFrame = () => { requestAnimationFrame(dmFrame); dmTick(); };
+requestAnimationFrame(dmFrame);
+setInterval(dmTick, 120);
+onV('timeupdate', dmTick);
+// Coming back into view: resync to the video instead of shooting a
+// backlog, and show the controls the pointer may be asking for.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { dmSeek(); wake(); }
+});
 onV('seeking', dmSeek);
 onV('seeked', dmSeek);
 onV('emptied', () => { dmClear(); dm.next = 0; dm.lastTime = 0; });
@@ -1047,14 +1262,55 @@ onV('pause', () => { for (const a of dm.live) a.pause(); });
 onV('play', () => { for (const a of dm.live) a.play(); });
 onV('ratechange', () => { for (const a of dm.live) a.playbackRate = v.playbackRate; });
 addEventListener('resize', dmSeek);
+addEventListener('resize', () => dlog('resize', 'stage=' + innerWidth + 'x' + innerHeight + ' dpr=' + devicePixelRatio + ' barOp=' + barOpacity() + ' fps=' + diag.fps));
+document.addEventListener('visibilitychange', () => dlog('visibility', document.visibilityState + ' barOp=' + barOpacity()));
+document.addEventListener('fullscreenchange', () => dlog('fullscreenchange', 'fs=' + !!fsEl() + ' stage=' + innerWidth + 'x' + innerHeight));
+['playing', 'waiting', 'stalled', 'canplay', 'seeking', 'seeked', 'pause', 'ended', 'error'].forEach(ev =>
+  onV(ev, () => dlog('video', ev + ' t=' + v.currentTime.toFixed(1) + ' rs=' + v.readyState + ' size=' + v.videoWidth + 'x' + v.videoHeight)));
 function dmToggle() {
   dm.on = !dm.on; store.set('danmaku', dm.on);
+  dlog('dmToggle', 'on=' + dm.on + ' items=' + dm.items.length);
   document.body.classList.toggle('nodm', !dm.on);
   if (!dm.on) dmClear(); else dmSeek();
   toast(dm.on ? '弹幕已开启' : '弹幕已关闭');
 }
 document.body.classList.toggle('nodm', !dm.on);
-$('dmb').onclick = dmToggle;
+dmApplyStyle();
+// The 弹 button opens the danmaku menu: the on/off switch (D does
+// the same), size, colour and opacity. Choices persist and apply
+// to the danmaku already on screen.
+function paintDmMenu() {
+  const m = $('dmmenu'); m.innerHTML = '';
+  const wide = document.createElement('button'); wide.className = 'dmwide';
+  wide.innerHTML = '<span>弹幕</span><span class="st' + (dm.on ? ' on' : '') + '">' + (dm.on ? '已开启' : '已关闭') + '</span>';
+  wide.onclick = () => { dmToggle(); paintDmMenu(); };
+  m.appendChild(wide);
+  const section = (label, chips) => {
+    const sec = document.createElement('div'); sec.className = 'dmsec'; sec.textContent = label; m.appendChild(sec);
+    const row = document.createElement('div'); row.className = 'dmrow';
+    for (const c of chips) row.appendChild(c);
+    m.appendChild(row);
+  };
+  const chip = (label, on, fn, swatch) => {
+    const b = document.createElement('button'); b.className = 'chip' + (on ? ' on' : '');
+    if (swatch) { const i = document.createElement('i'); i.style.background = swatch; b.appendChild(i); }
+    b.append(label); b.onclick = fn; return b;
+  };
+  section('字号', DM_SIZES.map(([label, val]) => chip(label, dmStyle.size === val, () => {
+    dmStyle.size = val; store.set('danmakuSize', val); dmApplyStyle(); paintDmMenu();
+  })));
+  section('颜色', DM_COLORS.map(([label, val]) => chip(label, dmStyle.color === val, () => {
+    dmStyle.color = val; store.set('danmakuColor', val); dmApplyStyle(); paintDmMenu();
+  }, val || 'linear-gradient(135deg,#fff 50%,#ffe14d 50%)')));
+  section('不透明度', DM_OPS.map(val => chip(Math.round(val * 100) + '%', dmStyle.op === val, () => {
+    dmStyle.op = val; store.set('danmakuOpacity', val); dmApplyStyle(); paintDmMenu();
+  })));
+}
+$('dmb').onclick = e => {
+  e.stopPropagation();
+  $('qmenu').classList.remove('open'); $('spdmenu').classList.remove('open');
+  if ($('dmmenu').classList.toggle('open')) paintDmMenu();
+};
 
 // --- 清屏： only the picture, as MyDouyin's setClear: the bar, the side
 // buttons, the full-screen title and the danmaku all go. A click on the
@@ -1137,18 +1393,35 @@ $('next').onclick = $('endnext').onclick = $('nextbtn').onclick = () => step('ne
 $('replay').onclick = () => { v.currentTime = 0; v.play(); };
 $('retry').onclick = () => { show('error', false); if (cur) { post('/retry?v=' + cur.vid); const c = cur; cur = null; load(c); } };
 
-// The side buttons show with the controls: while the pointer moves, and
-// while paused.
-let idleTimer;
+// The side buttons show with the controls: any pointer movement
+// shows them at once, and 2.5s still hides them. Resting on the bar
+// itself keeps them up; resting merely near the bottom does not.
+// Leaving the page (into the drawer or the padding under the
+// stage) hides them after a short grace instead of on the spot, so
+// sliding to the bottom edge and overshooting it does not kill the
+// bar before it can be used, and coming back in wakes it again.
+let idleTimer, pointerIn = false;
 function wake() {
   setActive(true); clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { if (!v.paused && !busy()) setActive(false); }, 2500);
+  idleTimer = setTimeout(() => {
+    if (!v.paused && !busy()) setActive(false);
+  }, 2500);
 }
 // The controls stay while the pointer is on them, drags or a menu is open.
 let overBar = false;
 const busy = () => overBar || document.querySelector('.track.drag') || document.querySelector('.menu.open');
-['mousemove', 'mousedown'].forEach(e => document.addEventListener(e, wake));
-document.addEventListener('mouseleave', () => { if (!v.paused && !busy()) setActive(false); });
+['mousemove', 'mousedown'].forEach(e => document.addEventListener(e, ev => {
+  pointerIn = true;
+  diag.lastMove = performance.now(); diag.moveX = ev.clientX; diag.moveY = ev.clientY;
+  wake();
+}));
+document.addEventListener('mouseenter', () => { pointerIn = true; dlog('mouseenter', 'barOp=' + barOpacity()); wake(); });
+document.addEventListener('mouseleave', () => {
+  pointerIn = false;
+  dlog('mouseleave', 'barOp=' + barOpacity());
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (!pointerIn && !v.paused && !busy()) setActive(false); }, 250);
+});
 onV('pause', () => {
   if (!v.ended) report(false);
   if (advancing || (v.ended && goesOn())) return; // going on: no controls
@@ -1400,9 +1673,9 @@ function setupControls() {
     b.onclick = () => { v.playbackRate = r; store.set('speed', r); menu.classList.remove('open'); toast(r + 'x 倍速'); };
     menu.appendChild(b);
   }
-  $('spd').onclick = e => { e.stopPropagation(); $('qmenu').classList.remove('open'); menu.classList.toggle('open'); paintSpeed(); };
+  $('spd').onclick = e => { e.stopPropagation(); $('qmenu').classList.remove('open'); $('dmmenu').classList.remove('open'); menu.classList.toggle('open'); paintSpeed(); };
   $('q').onclick = e => {
-    e.stopPropagation(); menu.classList.remove('open');
+    e.stopPropagation(); menu.classList.remove('open'); $('dmmenu').classList.remove('open');
     if ($('qmenu').classList.toggle('open')) openQMenu();
   };
   document.addEventListener('pointerdown', e => {

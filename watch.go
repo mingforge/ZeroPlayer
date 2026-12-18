@@ -131,6 +131,50 @@ func (a *app) watchPage(c *ui.Context) {
 	})
 }
 
+// pointerWake tracks the pointer over a native strip that wakes the
+// chrome: any movement at all wakes, however small. The first frame
+// the strip sees the pointer only records where it is — that is the
+// pointer parked there when the chrome hid, and waking on it would
+// loop — unless the chrome has been hidden a while, when it is the
+// pointer sliding in and wakes at once.
+type pointerWake struct {
+	x, y float32
+	seen bool
+}
+
+func (w *pointerWake) moved(x, y float32, over bool, hiddenAt time.Time) bool {
+	if !over {
+		w.seen = false
+		return false
+	}
+	if !w.seen {
+		w.x, w.y, w.seen = x, y, true
+		return time.Since(hiddenAt) > 300*time.Millisecond
+	}
+	if x == w.x && y == w.y {
+		return false
+	}
+	w.x, w.y = x, y
+	return true
+}
+
+// wakeChrome shows the controls from the native side, telling the
+// player page so its bar and idle timer follow.
+func (a *app) wakeChrome() {
+	wake := func() {
+		a.chromeVisible = true
+		a.tellPlayer("zeroplayer.wake", nil)
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+	}
+	if a.win != nil {
+		a.win.Update(wake)
+	} else {
+		wake()
+	}
+}
+
 // watchTopStrip is the slim strip over the stage: the back button, the
 // episode's title, search, and the window controls — MyDouyin's player
 // top bar. There is no fit-video button and no auto-fit: the window
@@ -169,8 +213,9 @@ func (a *app) watchDrawer(c *ui.Context, width, height float32) {
 		return
 	}
 	inner := width - 24
-	// Header (~36) + meta line (~16) + tab row (40) + gaps and padding.
-	bodyH := height - 128
+	// Padding (24) + header (36) + meta line (~16) + tab row (40) +
+	// the four 8px gaps between them.
+	bodyH := height - 140
 	if bodyH < 160 {
 		bodyH = 160
 	}
@@ -186,6 +231,7 @@ func (a *app) watchDrawer(c *ui.Context, width, height float32) {
 			x.Children(func() { ui.Icon(c, iconClose).Size(16, 16).TextColor(colorWhite) })
 			if x.Clicked() {
 				a.drawerOpen = false
+				diagf("native", "drawer close (x)")
 			}
 		})
 		if a.detail != nil && a.current >= 0 {
@@ -206,16 +252,13 @@ func (a *app) watchDrawer(c *ui.Context, width, height float32) {
 				})
 				if tab.Clicked() {
 					a.drawerTab = i
+					diagf("native", "drawer tab click tab=%d", i)
 				}
 			}
 		})
 		switch a.drawerTab {
 		case drawerEpisodes:
-			gridH := bodyH - 116
-			if gridH < 160 {
-				gridH = 160
-			}
-			a.episodePanel(c, *s, inner, gridH)
+			a.episodePanel(c, *s, inner, bodyH)
 		case drawerInfo:
 			ui.Scroll(c.Key("drawer-info")).Width(inner).Height(bodyH).Children(func() {
 				a.description(c, *s)
@@ -297,7 +340,7 @@ func (a *app) fullPanelContent(c *ui.Context, h float32) {
 					a.seriesLine(c, *s, inner-40-12-12-120)
 					// The grid takes the height the title, the series and the
 					// panel's head and ranges leave.
-					a.episodePanel(c, *s, inner, h-400)
+					a.episodePanel(c, *s, inner, max(h-400, 200))
 				})
 			})
 		})

@@ -181,10 +181,18 @@ func (a *app) description(c *ui.Context, s hongguo.Series) {
 }
 
 // episodePanel lists the episodes, as video sites list a playlist beside
-// the video, in a grid of at most gridH that scrolls; 0 shows some six
-// rows.
-func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, gridH float32) {
-	ui.Column(c.Key("episodes")).Width(width).Radius(12).Clip().Border(1, rgba(255, 255, 255, 34)).Children(func() {
+// the video, in a grid that scrolls inside a panel panelH tall. The
+// panel takes its height from the caller and the grid takes what the
+// panel's head and the range pills leave: a grid height guessed ahead
+// of the pills (six rows of them for a 1000-episode series) overflowed
+// the drawer, and its last rows could not be scrolled into view.
+func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, panelH float32) {
+	episodePanelCalls.Add(1)
+	panel := ui.Column(c.Key("episodes")).Width(width).Radius(12).Clip().Border(1, rgba(255, 255, 255, 34))
+	if panelH > 0 {
+		panel.Height(panelH)
+	}
+	panel.Children(func() {
 		album, seasons := a.albumOf()
 		showSeasons := a.panelSeasons && album != ""
 		ui.Row(c).Padding(12, 16).Gap(12).AlignItems(ui.Center).Background(rgba(255, 255, 255, 16)).Children(func() {
@@ -231,13 +239,7 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, gridH float32
 			// were cut off by the drawer's bottom edge and reachable
 			// only by enlarging the window.
 			if seasons.value != nil {
-				n := len(*seasons.value)
-				// Each row is the 64px poster + 16px padding; the
-				// list has 10px padding and 6px gaps, like
-				// seasonsPanel lays it out.
-				content := float32(20 + n*80 + max(n-1, 0)*6)
-				h := min(content, max(gridH, 160))
-				ui.Scroll(c.Key("seasons-scroll")).Height(h).Children(func() {
+				ui.Scroll(c.Key("seasons-scroll")).Grow(1).MinHeight(0).Children(func() {
 					a.seasonsPanel(c, seasons, width)
 				})
 			} else {
@@ -245,7 +247,7 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, gridH float32
 			}
 			return
 		}
-		ui.Column(c).Padding(12).Gap(10).Children(func() {
+		ui.Column(c).Grow(1).MinHeight(0).Padding(12).Gap(10).Children(func() {
 			if a.detail == nil {
 				if a.detailErr != "" {
 					ui.Text(c, a.detailErr).FontSize(13).TextColor(colorRed)
@@ -275,6 +277,8 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, gridH float32
 						})
 						if p.Clicked() {
 							a.epRange = b
+							a.scroll("ep-grid").Y = 0
+							a.epRevealed = -1
 						}
 					}
 				})
@@ -284,12 +288,18 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, gridH float32
 			cols := max(1, int((inner+gap)/(52+gap)))
 			tw := (inner-gap*float32(cols-1))/float32(cols) - 0.01
 			lo, hi := a.epRange*epBlock, min((a.epRange+1)*epBlock, n)
-			rows := (hi - lo + cols - 1) / cols
-			if gridH <= 0 {
-				gridH = 6*(tileH+gap) - gap + tileH/2
+			// The current episode starts in view: when it changes (or
+			// its range is picked), scroll its row to the top of the
+			// grid, clamped by the container at the end. Between
+			// changes the user's own scrolling is left alone.
+			st := a.scroll("ep-grid")
+			if a.current >= lo && a.current < hi && a.epRevealed != a.current {
+				st.Y = float32((a.current-lo)/cols) * (tileH + gap)
+				a.epRevealed = a.current
 			}
-			// The rows that don't fit scroll inside the panel.
-			ui.Scroll(c.Key(fmt.Sprint("ep-scroll", a.epRange))).Height(min(float32(rows)*(tileH+gap)-gap, max(gridH, 2*tileH))).Children(func() {
+			// The rows that don't fit scroll inside the panel, in
+			// whatever height the head and the pills leave.
+			ui.Scroll(c.Key("ep-scroll")).Grow(1).MinHeight(0).TrackScroll(st).Children(func() {
 				ui.Row(c).Wrap().Gap(gap).Children(func() {
 					for i := lo; i < hi; i++ {
 						a.episodeTile(c, i, tw)

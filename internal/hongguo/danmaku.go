@@ -40,7 +40,21 @@ const (
 	danmakuWindow   = 3600000             // ms of episode a request asks about
 	danmakuMaxSpan  = 24 * 60 * 60 * 1000 // the upstream refuses longer windows
 	danmakuMaxText  = 200
+	// danmakuPageBudget bounds paging once some danmaku are in
+	// hand; see FetchDanmaku.
+	danmakuPageBudget = 4 * time.Second
 )
+
+// DanmakuDiag, when set, receives one line per danmaku page fetched
+// (page number, round-trip, items, running total) for the app's
+// diagnostic log. Nil in normal use.
+var DanmakuDiag func(string)
+
+func danmakuDiagf(format string, args ...any) {
+	if DanmakuDiag != nil {
+		DanmakuDiag(fmt.Sprintf(format, args...))
+	}
+}
 
 // DanmakuIdentityFile, when set, keeps the anonymous identity the comment
 // API sees across launches: it hands each identity its own subset.
@@ -288,7 +302,9 @@ func requestDanmaku(ctx context.Context, seriesID, vid string, start, span int64
 // FetchDanmaku loads the official danmaku of an episode, by time. With an
 // error it may still return those it had before a later page failed.
 func FetchDanmaku(ctx context.Context, seriesID, vid string) ([]Danmaku, error) {
+	calBegan := time.Now()
 	calibrateServerClock(ctx)
+	danmakuDiagf("calibrate dur=%s", time.Since(calBegan).Round(time.Millisecond))
 	if !seriesIDPattern.MatchString(seriesID) || !vidPattern.MatchString(vid) {
 		return nil, errors.New("剧集编号无效")
 	}
@@ -298,7 +314,20 @@ func FetchDanmaku(ctx context.Context, seriesID, vid string) ([]Danmaku, error) 
 	span := int64(danmakuWindow)
 	empty := 0
 	var failure error
+	// The caller waits for the whole list before showing any of it,
+	// and an episode is under a minute: paging must not outlast the
+	// opening. Some series' comment API keeps saying it has more —
+	// empty page after empty page, the next time creeping on — and
+	// forty sequential pages at a slow round trip each delivered
+	// the danmaku eight seconds in (a burst) or after the episode
+	// ended (none at all). The first pages already hold the early
+	// danmaku, sorted by time, so past the budget what is in hand
+	// goes out and the rest is left.
+	began := time.Now()
 	for page := 0; page < danmakuMaxPages; page++ {
+		if page > 0 && len(all) > 0 && time.Since(began) > danmakuPageBudget {
+			break
+		}
 		if page > 0 {
 			select {
 			case <-time.After(120 * time.Millisecond): // as gently as the app pages
@@ -306,8 +335,10 @@ func FetchDanmaku(ctx context.Context, seriesID, vid string) ([]Danmaku, error) 
 				return sortDanmaku(all), ctx.Err()
 			}
 		}
+		pageBegan := time.Now()
 		p, err := requestDanmaku(ctx, seriesID, vid, start, span)
 		if err != nil {
+			danmakuDiagf("page=%d start=%d err=%v dur=%s total=%d", page, start, err, time.Since(pageBegan).Round(time.Millisecond), len(all))
 			if len(all) > 0 {
 				failure = errors.New("后续弹幕加载中断，已保留已获取的部分")
 			} else {
@@ -315,7 +346,10 @@ func FetchDanmaku(ctx context.Context, seriesID, vid string) ([]Danmaku, error) 
 			}
 			break
 		}
-		items, next, _ := parseDanmakuPage(p, vid)
+		items, next, hasMore := parseDanmakuPage(p, vid)
+		danmakuDiagf("page=%d start=%d items=%d next=%d hasMore=%v dur=%s elapsed=%s",
+			page, start, len(items), next, hasMore != nil && *hasMore,
+			time.Since(pageBegan).Round(time.Millisecond), time.Since(began).Round(time.Millisecond))
 		if len(items) == 0 {
 			empty++
 		} else {
@@ -338,6 +372,7 @@ func FetchDanmaku(ctx context.Context, seriesID, vid string) ([]Danmaku, error) 
 	if len(all) > danmakuMax {
 		all = all[:danmakuMax]
 	}
+	danmakuDiagf("paging done vid=%s items=%d failure=%v totalDur=%s", vid, len(all), failure, time.Since(began).Round(time.Millisecond))
 	return sortDanmaku(all), failure
 }
 

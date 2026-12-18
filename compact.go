@@ -200,7 +200,7 @@ func (a *app) setCompactMode(on bool) {
 		// them with the bottom bar even if the pointer never moves
 		// (compact entered by the P key).
 		a.chromeVisible = true
-		a.topSegment = -1
+		a.topWake.seen = false
 		a.tellPlayer("zeroplayer.wake", nil)
 		w, h := compactEntrySize(a.compactAspect())
 		if w > 0 && h > 0 {
@@ -441,9 +441,12 @@ func (a *app) compactEpisodePanel(c *ui.Context, h float32) {
 		panelW = compactEpisodePanelWidth(0)
 	}
 	inner := panelW - 24
-	gridH := h - 200
-	if gridH < 160 {
-		gridH = 160
+	// The panel's height budget: the window less this column's
+	// padding (navHeight+8 top, 12 bottom), its gap, and the
+	// 选集 header row.
+	panelH := h - (navHeight + 8) - 12 - 8 - 32
+	if panelH < 160 {
+		panelH = 160
 	}
 	ui.Column(c.Key("compact-episodes-panel")).Shrink(0).Width(panelW).Height(h).
 		Background(colorBG).Border(1, rgba(255, 255, 255, 34)).
@@ -458,7 +461,7 @@ func (a *app) compactEpisodePanel(c *ui.Context, h float32) {
 				a.setCompactEpisodes(false)
 			}
 		})
-		a.episodePanel(c, *s, inner, gridH)
+		a.episodePanel(c, *s, inner, panelH)
 	})
 }
 
@@ -473,30 +476,18 @@ func (a *app) compactEpisodePanel(c *ui.Context, h float32) {
 func (a *app) compactTitleBar(c *ui.Context) {
 	if !a.chromeVisible {
 		// Controls hidden: only the picture. The strip still spans
-		// the top as the drag area, in segments so pointer
-		// movement inside it wakes the chrome — the player page
-		// never sees that movement, as the strip is the window's
-		// own. A parked pointer stays in one segment and does not
-		// wake it.
-		seg := -1
-		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(navHeight).Children(func() {
-			for i := range 32 {
-				if ui.Box(c.Key(i)).Grow(1).Height(navHeight).DragWindow().Hovered() {
-					seg = i
-				}
-			}
-		})
-		if seg >= 0 && seg != a.topSegment && time.Since(a.chromeHiddenAt) > 300*time.Millisecond {
-			a.win.Update(func() {
-				a.chromeVisible = true
-				a.tellPlayer("zeroplayer.wake", nil)
-				a.win.Invalidate()
-			})
+		// the top as the drag area, and any pointer movement in it
+		// wakes the chrome — the player page never sees that
+		// movement, as the strip is the window's own. A parked
+		// pointer does not wake it.
+		box := ui.Box(c.Key("compact-wake")).Absolute().Top(0).Left(0).Right(0).Height(navHeight).DragWindow()
+		x, y, over := box.PointerPosition()
+		if a.topWake.moved(x, y, over, a.chromeHiddenAt) {
+			a.wakeChrome()
 		}
-		a.topSegment = seg
 		return
 	}
-	a.topSegment = -1
+	a.topWake.seen = false
 	bar := c.TitleBar()
 	t := ui.Row(c.Key("compact-title-bar")).Absolute().Top(0).Left(0).Right(0).Height(navHeight).AlignItems(ui.Center).
 		Padding(0, bar.Right+12, 0, bar.Left+12).DragWindow()

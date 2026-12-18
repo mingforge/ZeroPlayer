@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -293,6 +294,168 @@ func TestWatchDrawerBesideVideo(t *testing.T) {
 // The compact window snaps its content size to the video's aspect
 // ratio, so any video fills it exactly with no black bars — a 9:16
 // drama and a 16:9 video alike.
+// A 1000-episode series in the drawer at the original 1280×820: the
+// whole 51-100 block must be reachable by scrolling, and the current
+// episode starts in view. The grid used to get a guessed height that
+// ignored the six rows of range pills, so it overflowed the drawer
+// and its last rows could not be scrolled into view at all.
+func TestEpisodeGridScrollsWholeBlock(t *testing.T) {
+	orig := useCustomWindowControls
+	useCustomWindowControls = func() bool { return false }
+	t.Cleanup(func() { useCustomWindowControls = orig })
+
+	render := func(current int) (*app, *ui.Tester) {
+		a := newTestUIApp(t)
+		s := hongguo.Series{ID: "1", Title: "和离后我带女儿横扫魔域"}
+		a.series = &s
+		vids := make([]string, 1000)
+		for i := range vids {
+			vids[i] = fmt.Sprint(i)
+		}
+		a.detail = &hongguo.Detail{Series: s, VIDs: vids}
+		a.current = current
+		a.epRange = current / epBlock
+		a.drawerOpen, a.drawerInit = true, true
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(a.theme)
+			ui.Box(c).Fill().Children(func() { a.watchPage(c) })
+		}, 1280, 820)
+		tt.Frame()
+		return a, tt
+	}
+	visible := func(tt *ui.Tester, label string) bool {
+		r, ok := tt.Find(label)
+		return ok && r.H > 0 && r.Y >= 0 && r.Y+r.H <= 820
+	}
+	scrollGrid := func(tt *ui.Tester, dy float32) {
+		tt.Move(1080, 700)
+		for range 10 {
+			tt.Scroll(1080, 700, 0, dy)
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+
+	// Episode 56 playing: it is in view, and scrolling down reaches
+	// the block's last episode, 100.
+	_, tt := render(55)
+	if !visible(tt, "56") {
+		t.Fatal("current episode 56 not in view")
+	}
+	scrollGrid(tt, 120)
+	if !visible(tt, "100") {
+		r, _ := tt.Find("100")
+		t.Fatalf("episode 100 not reachable by scrolling, rect %+v", r)
+	}
+	// And back up to the block's first episode.
+	scrollGrid(tt, -120)
+	if !visible(tt, "51") {
+		r, _ := tt.Find("51")
+		t.Fatalf("episode 51 not reachable scrolling back, rect %+v", r)
+	}
+
+	// Episode 100 playing: it starts in view without scrolling.
+	_, tt = render(99)
+	if !visible(tt, "100") {
+		r, _ := tt.Find("100")
+		t.Fatalf("current episode 100 not in view on open, rect %+v", r)
+	}
+}
+
+// Any pointer movement in a native wake strip wakes the chrome,
+// however small; a pointer parked there when it hid does not, and
+// sliding in after it has been hidden a while wakes at once.
+func TestPointerWakeAnyMovement(t *testing.T) {
+	now := time.Now()
+	var w pointerWake
+	if w.moved(100, 10, true, now) {
+		t.Fatal("parked pointer woke the chrome as it hid")
+	}
+	if w.moved(100, 10, true, now) {
+		t.Fatal("still pointer woke the chrome")
+	}
+	if !w.moved(101, 10, true, now) {
+		t.Fatal("1px movement did not wake the chrome")
+	}
+	if w.moved(101, 10, false, now) {
+		t.Fatal("leaving woke the chrome")
+	}
+	if !w.moved(50, 10, true, now.Add(-time.Second)) {
+		t.Fatal("sliding in did not wake the chrome")
+	}
+}
+
+// The player page keeps its frosted glass. The invisible-overlay
+// fault was the hardware-decoded video's DirectComposition overlay
+// plane presenting above the whole page (bar, danmaku and HUD
+// hit-testable and computed visible, fps 75, yet never drawn), so
+// on Windows the video carries a hair of filter and opacity to
+// stay in the page's own compositing. Showing sets opacity
+// outright, state is re-asserted on every setActive, and leaving
+// the page hides after a short grace, not on the spot and not
+// after a long lag.
+func TestPlayerPageBottomWake(t *testing.T) {
+	for _, want := range []string{
+		`document.addEventListener('mouseenter'`,
+		`if (!pointerIn && !v.paused && !busy()) setActive(false); }, 250);`,
+		`bar.style.opacity = on ? '1' : '';`,
+		`document.body.classList.toggle('active', on);`,
+		`}, 2500);`,
+		`if (shot >= cap) break;`,
+		`setInterval(dmTick, 120);`,
+		`onV('timeupdate', dmTick);`,
+		`const late = Math.min(4, Math.max(1.2, gap * 1.5));`,
+		`document.addEventListener('visibilitychange'`,
+		`backdrop-filter:blur(24px) saturate(1.8)`,
+		`body.win video.nooverlay{filter:brightness(1.001);opacity:.999}`,
+		`body.win #v2.shown.nooverlay{opacity:.999}`,
+		`document.body.classList.add('win')`,
+	} {
+		if !strings.Contains(playerHTML, want) {
+			t.Errorf("player page lacks %q", want)
+		}
+	}
+	for _, bad := range []string{
+		`glass-kick`,
+		`repaintGlass`,
+		`pointerY > innerHeight - 96`,
+		`document.addEventListener('mouseleave', () => { if (!v.paused && !busy()) setActive(false); });`,
+		`if (on === chromeOn) return;`,
+	} {
+		if strings.Contains(playerHTML, bad) {
+			t.Errorf("player page still has %q", bad)
+		}
+	}
+}
+
+// The 弹 button opens the danmaku menu: on/off, size, colour and
+// opacity, persisted in the page store and applied to the danmaku
+// already on screen. Defaults are the look danmaku always had.
+func TestPlayerPageDanmakuSettings(t *testing.T) {
+	for _, want := range []string{
+		`id="dmwrap"`, `id="dmmenu"`, `title="弹幕设置 (D 开关)"`,
+		`const DM_SIZES = [['小', 0.8], ['中', 1], ['大', 1.25], ['特大', 1.5]];`,
+		`['原色', '']`, `['黄', '#ffe14d']`, `['粉', '#ffb3d9']`, `['青', '#7fe7dc']`, `['绿', '#9fe870']`,
+		`const DM_OPS = [0.5, 0.7, 0.85, 1];`,
+		`store.get('danmakuSize', 1)`, `store.get('danmakuColor', '')`, `store.get('danmakuOpacity', 1)`,
+		`store.set('danmakuSize', val)`, `store.set('danmakuColor', val)`, `store.set('danmakuOpacity', val)`,
+		`opacity:var(--dm-op,.92)`, `0.92 * dmStyle.op`,
+		`Math.min(26, h / 26)) * dmStyle.size`,
+		`el.dataset.c = item.color || ''; el.style.color = dmColor(item.color);`,
+		`for (const el of dmLayer.children)`,
+		`section('字号'`, `section('颜色'`, `section('不透明度'`,
+		`else if (k === 'd' || k === 'D') dmToggle();`,
+		`@media (max-width:560px){ #dmwrap{display:none} }`,
+	} {
+		if !strings.Contains(playerHTML, want) {
+			t.Errorf("player page lacks %q", want)
+		}
+	}
+	if strings.Contains(playerHTML, `$('dmb').onclick = dmToggle;`) {
+		t.Error("弹 button still toggles directly instead of opening the menu")
+	}
+}
+
 func TestCompactSnapSize(t *testing.T) {
 	cases := []struct {
 		width, height int

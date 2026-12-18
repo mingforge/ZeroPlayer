@@ -30,6 +30,9 @@ type library struct {
 	// quals are the quality options (resolution + bitrate) each
 	// episode has, by vid, once resolved.
 	quals map[string][]hongguo.QualityOption
+	// colorDesc caches each key's colour-description verdict once
+	// known: true declares one, false omits it. See colorDescOf.
+	colorDesc map[string]bool
 }
 
 // Episodes are kept by key: the vid for the highest resolution, or
@@ -56,6 +59,8 @@ type job struct {
 	received atomic.Int64
 	total    atomic.Int64
 	quality  atomic.Value // string
+	codec    atomic.Value // string
+	bitrate  atomic.Int64
 	width    atomic.Int64
 	height   atomic.Int64
 	// stream tells that the episode's file grows in place and plays while
@@ -103,6 +108,13 @@ func (j *job) Quality() string {
 	s, _ := j.quality.Load().(string)
 	return s
 }
+
+func (j *job) Codec() string {
+	s, _ := j.codec.Load().(string)
+	return s
+}
+
+func (j *job) Bitrate() int64 { return j.bitrate.Load() }
 
 func (j *job) Finished() bool {
 	select {
@@ -166,6 +178,7 @@ func (l *library) ensure(key string) *job {
 	j := &job{done: make(chan struct{})}
 	l.jobs[key] = j
 	if l.cached(key) {
+		diagf("media", "ensure key=%s cached=hit", key)
 		now := time.Now()
 		_ = os.Chtimes(l.path(key), now, now) // used again: pruned last
 		j.phase.Store("ready")
@@ -180,7 +193,17 @@ func (l *library) ensure(key string) *job {
 		defer cancel()
 		vid, px := splitKey(key)
 		part := l.partPath(key)
+		diagf("media", "ensure key=%s cached=miss", key)
+		streamLogged, decryptLogged := false, false
 		progress := func(p hongguo.Progress) {
+			if p.Stream && !streamLogged {
+				streamLogged = true
+				diagf("media", "key=%s stream start ready=%d total=%d", key, p.Ready, p.Total)
+			}
+			if p.Decrypting && !decryptLogged {
+				decryptLogged = true
+				diagf("media", "key=%s decrypting (whole-file path) received=%d total=%d", key, p.Received, p.Total)
+			}
 			j.received.Store(p.Received)
 			j.total.Store(p.Total)
 			j.ready.Store(p.Ready)
@@ -197,19 +220,28 @@ func (l *library) ensure(key string) *job {
 			j.phase.Store("resolving")
 			j.notify()
 			var info *hongguo.PlayInfo
+			resolveBegan := time.Now()
 			info, err = resolvePlay(ctx, vid, px)
 			if err != nil {
+				diagf("media", "key=%s resolve attempt=%d err=%v dur=%s", key, attempt, err, time.Since(resolveBegan).Round(time.Millisecond))
 				break
 			}
+			diagf("media", "key=%s resolve attempt=%d codec=%s quality=%s %dx%d bitrate=%d tiers=%v dur=%s",
+				key, attempt, info.Codec, info.Quality, info.Width, info.Height, info.Bitrate, info.QualityOptions, time.Since(resolveBegan).Round(time.Millisecond))
 			l.setQualities(vid, info.QualityOptions)
 			j.quality.Store(info.Quality)
+			j.codec.Store(info.Codec)
+			j.bitrate.Store(int64(info.Bitrate))
 			j.width.Store(int64(info.Width))
 			j.height.Store(int64(info.Height))
 			j.phase.Store("downloading")
 			if err = os.WriteFile(part, nil, 0o644); err != nil {
 				break
 			}
+			dlBegan := time.Now()
 			err = hongguo.Download(ctx, info, l.path(key), progress)
+			diagf("media", "key=%s download err=%v stream=%v received=%d total=%d dur=%s",
+				key, err, j.stream.Load(), j.received.Load(), j.total.Load(), time.Since(dlBegan).Round(time.Millisecond))
 			// Download already tried this rendition's backup CDNs. Only an
 			// address rejection before any body was accepted may refresh the
 			// model, once, with the same episode and requested resolution.
@@ -367,8 +399,13 @@ type episodeStatus struct {
 	// bitrate that plays at it), highest first, once known.
 	Qualities []hongguo.QualityOption `json:"qualities,omitempty"`
 	// Stream tells that the episode plays while it downloads.
-	Stream bool   `json:"stream,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Stream bool `json:"stream,omitempty"`
+	// ColorDesc tells that the stream declares its colour space.
+	// False covers both missing and not yet known: the player page
+	// then keeps the video out of Windows overlay promotion, the
+	// safe side. See colorDescOf.
+	ColorDesc bool   `json:"colorDesc,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 func (l *library) status(key string) episodeStatus {
@@ -379,15 +416,40 @@ func (l *library) status(key string) episodeStatus {
 	l.mu.Unlock()
 	if j == nil {
 		if l.cached(key) {
-			return episodeStatus{Phase: "ready", Qualities: quals}
+			return episodeStatus{Phase: "ready", Qualities: quals, ColorDesc: l.colorDescKnown(key)}
 		}
 		return episodeStatus{Phase: "resolving", Qualities: quals}
 	}
-	st := episodeStatus{Phase: j.Phase(), Received: j.received.Load(), Total: j.total.Load(), Quality: j.Quality(), Stream: j.stream.Load(), Qualities: quals}
+	st := episodeStatus{Phase: j.Phase(), Received: j.received.Load(), Total: j.total.Load(), Quality: j.Quality(), Stream: j.stream.Load(), Qualities: quals, ColorDesc: l.colorDescKnown(key)}
 	if j.Finished() && j.err != nil {
 		st.Phase, st.Error = "error", j.err.Error()
 	}
 	return st
+}
+
+// colorDescKnown reports the key's colour-description verdict,
+// reading the episode file's header once it is there to read. An
+// inconclusive header is not cached: the next status poll retries,
+// and until then the verdict is the safe false.
+func (l *library) colorDescKnown(key string) bool {
+	l.mu.Lock()
+	if v, ok := l.colorDesc[key]; ok {
+		l.mu.Unlock()
+		return v
+	}
+	l.mu.Unlock()
+	present, known := colorDescOf(l.path(key))
+	if !known {
+		return false
+	}
+	l.mu.Lock()
+	if l.colorDesc == nil {
+		l.colorDesc = map[string]bool{}
+	}
+	l.colorDesc[key] = present
+	l.mu.Unlock()
+	diagf("media", "key=%s colorDesc=%v", key, present)
+	return present
 }
 
 // size returns the picture's size, when known before it plays.

@@ -131,6 +131,11 @@ type app struct {
 	autoNext  bool
 	holdLock  bool
 	epRange   int // which block of 50 episodes the list shows
+	// epRevealed is the episode the grid last scrolled into view, so
+	// the current episode is visible when the panel opens or the
+	// episode changes, without fighting the user's own scrolling
+	// in between.
+	epRevealed int
 
 	// The new-shell drawer beside the player on the watch page:
 	// drawerOpen shows it, drawerTab picks 选集/简介/评论/推荐，
@@ -188,14 +193,14 @@ type app struct {
 	// as the player page reports it: the compact title bar hides
 	// and shows with the bottom bar, leaving only the picture.
 	chromeVisible bool
-	// chromeHiddenAt and topSegment wake the compact chrome when
-	// the pointer moves in the top strip, which the player page
-	// never sees (it is the window's drag area). The strip is
-	// segmented so movement inside it counts, not just entry;
-	// the time guards the pointer parked at the top when the
-	// chrome hides: that is not a slide-in.
+	// chromeHiddenAt and topWake wake the compact chrome when the
+	// pointer moves in the top strip, which the player page never
+	// sees (it is the window's drag area). Any movement counts,
+	// not just crossing a segment; the time guards the pointer
+	// parked at the top when the chrome hides: that is not a
+	// slide-in.
 	chromeHiddenAt time.Time
-	topSegment     int
+	topWake        pointerWake
 	// topBarHovered keeps the chrome up while the pointer rests
 	// in the compact title bar: the player page sees no movement
 	// there, so its idle timer would hide the bar under the
@@ -270,6 +275,7 @@ func newApp() *app {
 	a := &app{
 		page:           "home",
 		backTo:         "home",
+		epRevealed:     -1,
 		feeds:          map[string]*feed{},
 		aspects:        map[string]float32{},
 		scrolls:        map[string]*ui.ScrollState{},
@@ -509,6 +515,7 @@ func (a *app) open(s hongguo.Series) { a.openAt(s, -1) }
 // openAt shows a series and plays its episode index ep, or, for -1,
 // where the user left it.
 func (a *app) openAt(s hongguo.Series, ep int) {
+	diagf("native", "openAt title=%q series=%s ep=%d page=%s", s.Title, s.ID, ep+1, a.page)
 	a.detailsOpen = false
 	if a.page != "watch" {
 		a.backTo = a.page
@@ -605,6 +612,8 @@ func (a *app) playAt(index int, start float64) {
 	}
 	a.history = recordWatch(a.history, a.detail.Series, index, len(a.detail.VIDs))
 	saveHistory(append([]watched(nil), a.history...))
+	diagf("native", "play title=%q ep=%d/%d vid=%s key=%s start=%.1f qualityCap=%d drawer=%v",
+		a.detail.Title, index+1, len(a.detail.VIDs), vid, key, start, a.quality, a.drawerOpen)
 	j := a.lib.ensure(key)
 	a.job = j
 	info := a.episode(index, start)
@@ -984,6 +993,7 @@ func (a *app) openDrawerTab(tab string) {
 			a.drawerOpen = true
 			a.drawerTab = t
 		}
+		diagf("native", "drawerTab tab=%s open=%v drawerTab=%d", tab, a.drawerOpen, a.drawerTab)
 		a.win.Invalidate()
 	})
 }
@@ -1049,6 +1059,7 @@ func main() {
 	// and caches survive.
 	migrateLegacyDirs()
 	// The danmaku API hands each anonymous identity its own subset: keep one.
+	diagInit(mygo.App.Version())
 	hongguo.DanmakuIdentityFile = filepath.Join(configDir(), "danmaku-device.json")
 	hongguo.SDITokenFile = filepath.Join(configDir(), "sdi-tokens.json")
 	var a *app
@@ -1067,6 +1078,7 @@ func main() {
 		},
 	})
 	a = newApp()
+	go a.diagSnapshotLoop()
 	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact, clear: a.clear, drawer: a.openDrawerTab, chrome: a.chrome})
 	if err != nil {
 		log.Fatal(err)
@@ -1094,15 +1106,16 @@ func main() {
 		})
 		win := a.win
 		win.SetWindowButtonsTheme(mygo.ThemeDark)
-		win.OnMaximize(func() { win.Invalidate() })
+		win.OnMaximize(func() { diagf("native", "window maximize bounds=%+v", win.Bounds()); win.Invalidate() })
 		win.OnUnmaximize(func() {
+			diagf("native", "window unmaximize bounds=%+v", win.Bounds())
 			// Un-maximizing lands on the page's rules: a library
 			// page goes back to its fixed size (a maximized watch
 			// page keeps the size it had).
 			a.applyPageWindow()
 			win.Invalidate()
 		})
-		win.OnEnterFullScreen(func() { win.Invalidate() })
+		win.OnEnterFullScreen(func() { diagf("native", "window enterFullScreen bounds=%+v", win.Bounds()); win.Invalidate() })
 		// In compact mode, a resize snaps the window back to the
 		// video's aspect ratio, so it never letterboxes. The snap
 		// waits for the drag to settle: snapping on every resize
@@ -1112,6 +1125,7 @@ func main() {
 		// original size — so a resize there is just the user's
 		// drag; the library page is fixed and never records one.
 		win.OnResize(func() {
+			diagf("native", "window resize bounds=%+v max=%v", win.Bounds(), win.IsMaximized())
 			if a.compactMode {
 				if a.compactResizing {
 					// This resize is the one the snap asked for.
@@ -1138,6 +1152,7 @@ func main() {
 		a.applyPageWindow()
 		// Leaving full screen by the system's means, such as F11, leaves the player's too.
 		win.OnLeaveFullScreen(func() {
+			diagf("native", "window leaveFullScreen bounds=%+v", win.Bounds())
 			win.Update(func() {
 				a.setPlayerFull(false)
 				win.Invalidate()
