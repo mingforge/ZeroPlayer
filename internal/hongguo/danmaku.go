@@ -260,32 +260,13 @@ func isHex(s string) bool {
 }
 
 func requestDanmaku(ctx context.Context, seriesID, vid string, start, span int64) (*danmakuPageData, error) {
-	now := signingNow()
-	deviceID, installID := danmakuIdentity()
-	query := commentQuery(now.UnixMilli(), deviceID, installID)
 	body, _ := json.Marshal(map[string]any{
 		"comment_source": 601, "server_channel": 1000, "group_id": vid, "group_type": 30, "comment_type": 20,
 		"sort": 1, "count": danmakuPage, "cursor": "", "aid": 8662, "compliance_status": 0,
 		"business_param": map[string]any{"book_id": seriesID, "start_offset_time": start,
 			"playlet_item_duration": span, "need_danmaku_guide_type": []int{1, 3, 4, 2}},
 	})
-	dm := activeProfile().raw.Danmaku
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, dm.CommentAPI+vid+"/v1/?"+query, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, commentNonceSize)
-	_, _ = rand.Read(nonce)
-	for k, v := range map[string]string{
-		"User-Agent": dm.CommentUA, "Accept": "application/json", "X-XS-From-Web": "0", "Sdk-Version": "2",
-		"Content-Type": "application/json; charset=utf-8", "Comment-Source": "601", "Server-Channel": "1000",
-	} {
-		req.Header.Set(k, v)
-	}
-	for k, v := range commentHeaders(query, now.Unix(), nonce) {
-		req.Header.Set(k, v)
-	}
-	b, err := doJSON(req)
+	b, err := requestCommentList(ctx, vid, 601, 1000, body)
 	if err != nil {
 		return nil, err
 	}
@@ -297,6 +278,35 @@ func requestDanmaku(ctx context.Context, seriesID, vid string, start, span int64
 		return nil, errors.New("弹幕接口响应无效")
 	}
 	return &p, nil
+}
+
+// requestCommentList posts one signed page request to the app comment
+// API, shared by danmaku (source 601, channel 1000) and episode
+// comments (source 4, channel 18): same endpoint, anonymous identity
+// and commentQuery/commentHeaders signing, with the Comment-Source and
+// Server-Channel headers mirroring the body's business parameters.
+func requestCommentList(ctx context.Context, vid string, source, channel int, body []byte) ([]byte, error) {
+	now := signingNow()
+	deviceID, installID := danmakuIdentity()
+	query := commentQuery(now.UnixMilli(), deviceID, installID)
+	dm := activeProfile().raw.Danmaku
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, dm.CommentAPI+vid+"/v1/?"+query, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, commentNonceSize)
+	_, _ = rand.Read(nonce)
+	for k, v := range map[string]string{
+		"User-Agent": dm.CommentUA, "Accept": "application/json", "X-XS-From-Web": "0", "Sdk-Version": "2",
+		"Content-Type":   "application/json; charset=utf-8",
+		"Comment-Source": strconv.Itoa(source), "Server-Channel": strconv.Itoa(channel),
+	} {
+		req.Header.Set(k, v)
+	}
+	for k, v := range commentHeaders(query, now.Unix(), nonce) {
+		req.Header.Set(k, v)
+	}
+	return doJSON(req)
 }
 
 // FetchDanmaku loads the official danmaku of an episode, by time. With an

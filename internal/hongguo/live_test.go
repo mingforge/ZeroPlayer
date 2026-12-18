@@ -118,15 +118,17 @@ func TestLiveSocial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ep, err := Episode(ctx, id, d.VIDs[1])
-	if err != nil {
-		skipIfSiteWAF(t, err)
-		t.Fatal(err)
-	}
-	t.Logf("episode 2: likes=%d reviews=%d/%d", ep.Likes, len(ep.Reviews.Items), ep.Reviews.Total)
-	if _, err := Episode(ctx, id, d.VIDs[40]); err != ErrLocked {
-		skipIfSiteWAF(t, err)
-		t.Fatalf("episode 41: %v, want ErrLocked", err)
+	// Episode comments come from the app comment API, so an episode far
+	// past the website's preview window has them too.
+	for _, idx := range []int{1, 40} {
+		ep, err := Episode(ctx, id, d.VIDs[idx])
+		if err != nil {
+			t.Fatalf("episode %d comments: %v", idx+1, err)
+		}
+		t.Logf("episode %d: reviews=%d/%d", idx+1, len(ep.Reviews.Items), ep.Reviews.Total)
+		if ep.Reviews.Total == 0 || len(ep.Reviews.Items) == 0 {
+			t.Fatalf("episode %d: no comments returned (total=%d)", idx+1, ep.Reviews.Total)
+		}
 	}
 }
 

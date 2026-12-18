@@ -14,12 +14,12 @@ import (
 // The genres a category narrows to, and the site's charts: a Top 10 row
 // on the home page, and a page with each chart in full.
 
-var colorChipOn = rgba(229, 9, 20, 46)
+var colorChipOn = rgba(229, 9, 20, 64)
 
 // chip is a choice among a few, as a genre or a chart: plain text, and
 // tinted red when chosen.
 func chip(c *ui.Context, key, label string, on bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(34).Padding(0, 16).Radius(8).Center().Label(label)
+	b := ui.ButtonBase(c.Key(key)).Height(34).Padding(0, 16).Radius(17).Center().Label(label)
 	hover := b.Hovered()
 	switch {
 	case on:
@@ -126,14 +126,12 @@ func (a *app) rankRow(c *ui.Context) {
 		case len(f.items) == 0:
 			ui.Row(c).Padding(12, pagePad, 34, pagePad).Gap(cardGap).Children(func() {
 				for i := range 6 {
-					ui.Box(c.Key(i)).Size(top10W+70, top10W*4/3).Radius(6).Background(colorCard)
+					ui.Box(c.Key(i)).Size(top10W+70, top10W*4/3).Radius(softRadiusCard).Background(colorCard)
 				}
 			})
 			return
 		}
-		st := a.scroll("row-" + key)
-		ui.ScrollHorizontal(c.Key("strip-"+key)).TrackScroll(st).Scrollbars(false).HandleInput(a.rowScroll(st)).
-			Padding(12, pagePad, 34, pagePad).Gap(18).Children(func() {
+		a.rowStrip(c, "row-"+key, 18, func() {
 			for i, s := range firstN(f.items, 10) {
 				a.top10Card(c, i+1, s)
 			}
@@ -167,8 +165,8 @@ func (a *app) top10Card(c *ui.Context, rank int, s hongguo.Series) {
 			ui.Text(c, figure).Absolute().Right(-8).Bottom(-18).FontSize(150).FontWeight(900).LetterSpacing(-14).
 				TextColor(colorBG).SingleLine()
 		})
-		ui.Box(c).Width(top10W).Height(top10W*4/3).Shrink(0).Radius(6).Clip().Background(colorCard).
-			Scale(1+0.04*k, 1+0.04*k).Shadow(0, 10*k, 28*k, 0, rgba(0, 0, 0, 160*k)).Children(func() {
+		ui.Box(c).Width(top10W).Height(top10W*4/3).Shrink(0).Radius(softRadiusCard).Clip().Background(colorCard).
+			Scale(1+0.04*k, 1+0.04*k).Shadow(0, 14*k, 44*k, 0, rgba(0, 0, 0, 118*k)).Children(func() {
 			pic := a.images.Get(c, s.Cover, imgSmall, card.InView())
 			if pic.Img == nil || pic.Fade < 1 {
 				posterFallback(c, s.Title, pic.Failed)
@@ -182,7 +180,7 @@ func (a *app) top10Card(c *ui.Context, rank int, s hongguo.Series) {
 					LinearGradient(ui.LinearGradient{Angle: 180, From: rgba(0, 0, 0, 0), To: rgba(0, 0, 0, 200)})
 			}
 			if hover {
-				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(6).Border(2, withAlpha(colorWhite, 200))
+				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(softRadiusCard).Border(1, withAlpha(colorWhite, 38))
 			}
 		})
 	})
@@ -242,7 +240,7 @@ func (a *app) rankPage(c *ui.Context) {
 
 // rankEntry is a row of the full chart.
 func (a *app) rankEntry(c *ui.Context, rank int, s hongguo.Series, width float32) {
-	row := ui.ButtonBase(c.Key("rank-" + s.ID)).Width(width).Padding(12).Radius(12).Gap(16).AlignItems(ui.Center).
+	row := ui.ButtonBase(c.Key("rank-" + s.ID)).Width(width).Padding(12).Radius(softRadiusTile).Gap(16).AlignItems(ui.Center).
 		Label(fmt.Sprintf("第 %d 名 %s", rank, s.Title))
 	hover := row.Hovered()
 	row.Background(rgba(255, 255, 255, 10+12*b2f(hover)))
@@ -254,7 +252,7 @@ func (a *app) rankEntry(c *ui.Context, rank int, s hongguo.Series, width float32
 		}
 		ui.Text(c, fmt.Sprint(rank)).Width(44).Shrink(0).TextAlign(ui.Center).FontSize(map[bool]float32{true: 30, false: 22}[top]).
 			FontWeight(900).TextColor(col).SingleLine()
-		ui.Box(c).Size(84, 112).Shrink(0).Radius(8).Clip().Background(colorCard).Children(func() {
+		ui.Box(c).Size(84, 112).Shrink(0).Radius(softRadiusCard).Clip().Background(colorCard).Children(func() {
 			pic := a.images.Get(c, s.Cover, imgSmall, row.InView())
 			if pic.Img == nil || pic.Fade < 1 {
 				posterFallback(c, s.Title, pic.Failed)

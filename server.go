@@ -560,7 +560,7 @@ body.win #v2.shown.nooverlay{opacity:.999}
 #freeze{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;will-change:opacity}
 #freeze.show{opacity:1}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
-.side{position:fixed;top:50%;width:48px;height:72px;margin-top:-56px;border-radius:12px;
+.side{position:fixed;top:50%;width:48px;height:72px;margin-top:-56px;border-radius:20px;
   background:rgba(0,0,0,.42);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);display:flex;flex-direction:column;
   align-items:center;justify-content:center;gap:2px;opacity:0;transition:opacity .15s,background .15s,transform .15s;pointer-events:none}
 body.active .side{opacity:1;pointer-events:auto}
@@ -579,10 +579,10 @@ body.active .side{opacity:1;pointer-events:auto}
 @keyframes spin{to{transform:rotate(360deg)}}
 .progress{width:min(240px,60%);height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
 .progress div{height:100%;width:0;background:#e50914;transition:width .2s}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:10px 22px;border-radius:6px;font-size:15px;font-weight:700;background:rgba(109,109,110,.7)}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:10px 22px;border-radius:999px;font-size:15px;font-weight:700;background:rgba(109,109,110,.7)}
 .pill.primary{background:#fff;color:#000}
 .pill[hidden]{display:none}
-#hold{position:fixed;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:7px 16px;border-radius:18px;
+#hold{position:fixed;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:7px 16px;border-radius:999px;
   background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);font-size:14px;font-weight:700;opacity:0;transition:opacity .15s;pointer-events:none}
 #hold.show{opacity:1}
 #hold i{font-style:normal;letter-spacing:-3px;animation:pulse .8s ease-in-out infinite}
@@ -596,10 +596,10 @@ body.nodm #dm{display:none}
 #dm span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:700;line-height:1;will-change:transform;
   text-shadow:0 0 1px #000,0 0 1px #000,0 1px 2px rgba(0,0,0,.8);opacity:var(--dm-op,.92)}
 #dm span b{font-weight:400;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;padding:0 .05em;text-shadow:none}
-#diag{position:fixed;left:8px;top:8px;z-index:99;padding:6px 8px;border-radius:8px;background:rgba(0,0,0,.55);
+#diag{position:fixed;left:8px;top:8px;z-index:99;padding:6px 8px;border-radius:10px;background:rgba(0,0,0,.55);
   font:11px/1.5 ui-monospace,Consolas,monospace;color:#9fe870;white-space:pre;pointer-events:none}
 #diag.off{display:none}
-#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 16px;border-radius:10px;background:rgba(0,0,0,.75);
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 16px;border-radius:16px;background:rgba(0,0,0,.75);
   font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none}
 #toast.show{opacity:1}
 /* --- the custom controls (CUSTOM) --- */
@@ -612,9 +612,9 @@ body.custom:not(.active){cursor:none}
    video.nooverlay above), not the glass; a no-glass build
    failed the same way on the real machine. */
 #bar{position:fixed;left:12px;right:12px;bottom:12px;grid-template-columns:1fr auto;grid-template-areas:"s s" "l r";
-  align-items:center;column-gap:8px;padding:4px 8px 6px;border-radius:20px;background:rgba(36,36,38,.62);
+  align-items:center;column-gap:8px;padding:4px 8px 6px;border-radius:26px;background:rgba(36,36,38,.62);
   -webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);isolation:isolate;
-  box-shadow:0 8px 30px rgba(0,0,0,.35),inset 0 0 0 .5px rgba(255,255,255,.12);
+  box-shadow:0 22px 64px rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.05);
   opacity:0;transition:opacity .15s;pointer-events:none;will-change:opacity;transform:translateZ(0)}
 body.active #bar{opacity:1;pointer-events:auto}
 .grp{display:flex;align-items:center;gap:4px}
@@ -638,7 +638,7 @@ svg{display:block}
   box-shadow:0 1px 4px rgba(0,0,0,.4);transition:transform .12s;left:0}
 .track:hover .knob,.track.drag .knob{transform:scale(1.15)}
 .track:hover .rail,.track:hover .buf,.track:hover .fill,.track.drag .rail,.track.drag .buf,.track.drag .fill{height:8px;margin-top:-4px;border-radius:4px}
-.tip{position:absolute;bottom:26px;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.78);font-size:12px;font-weight:600;
+.tip{position:absolute;bottom:26px;padding:3px 8px;border-radius:8px;background:rgba(0,0,0,.78);font-size:12px;font-weight:600;
   font-variant-numeric:tabular-nums;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .12s;white-space:nowrap}
 .track:hover .tip,.track.drag .tip{opacity:1}
 #vol{display:flex;align-items:center}
@@ -650,11 +650,11 @@ svg{display:block}
 body.nodm #dmb{opacity:.45}
 .cb.on{background:rgba(255,255,255,.18)}
 #q sup{font-size:9px;font-weight:800;margin-left:1px;color:#ff5a62;vertical-align:5px}
-.menu{position:absolute;bottom:46px;right:0;display:none;flex-direction:column;padding:6px;border-radius:14px;min-width:112px;
+.menu{position:absolute;bottom:46px;right:0;display:none;flex-direction:column;padding:6px;border-radius:22px;min-width:112px;
   background:rgba(36,36,38,.86);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);
-  box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 .5px rgba(255,255,255,.12)}
+  box-shadow:0 22px 64px rgba(0,0,0,.3),inset 0 0 0 1px rgba(255,255,255,.035)}
 .menu.open{display:flex}
-.menu button{background:none;text-align:left;padding:7px 12px 7px 28px;border-radius:8px;font-size:13px;font-weight:600;position:relative}
+.menu button{background:none;text-align:left;padding:7px 12px 7px 28px;border-radius:14px;font-size:13px;font-weight:600;position:relative}
 .menu button:hover{background:rgba(255,255,255,.14)}
 .menu button.on::before{content:"";position:absolute;left:10px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:#e50914}
 .menu button,.menu .hint{white-space:nowrap}
@@ -675,16 +675,16 @@ body.nodm #dmb{opacity:.45}
 #dmmenu .chip{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;
   background:rgba(255,255,255,.08);font-size:12px;font-weight:600;color:rgba(255,255,255,.85)}
 #dmmenu .chip:hover{background:rgba(255,255,255,.16)}
-#dmmenu .chip.on{background:rgba(255,255,255,.2);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.45)}
+#dmmenu .chip.on{background:rgba(255,255,255,.26);color:#fff}
 #dmmenu .chip i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
 .fs-exit,body.full .fs-enter{display:none} body.full .fs-exit{display:block}
 .pl-pause,body.playing .pl-play{display:none} body.playing .pl-pause{display:block}
 .vo-off,body.muted .vo-on{display:none} body.muted .vo-off{display:block}
 /* --- the episode's title over the top left in full screen, with the
    controls; a click opens its panel beside the player --- */
-#ftitle{position:fixed;left:16px;top:16px;max-width:calc(50% - 110px);display:none;padding:9px 16px;border-radius:12px;
+#ftitle{position:fixed;left:16px;top:16px;max-width:calc(50% - 110px);display:none;padding:9px 16px;border-radius:20px;
   background:rgba(36,36,38,.62);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);isolation:isolate;
-  box-shadow:0 8px 30px rgba(0,0,0,.35),inset 0 0 0 .5px rgba(255,255,255,.12);
+  box-shadow:0 22px 64px rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.05);
   font-size:20px;font-weight:700;line-height:1.35;text-align:left;white-space:pre;overflow:hidden;text-overflow:ellipsis;
   opacity:0;transition:opacity .15s,background .15s;pointer-events:none;will-change:opacity;transform:translateZ(0)}
 body.full.hostfs #ftitle:not(:empty){display:block}
@@ -694,6 +694,13 @@ body.full.active #ftitle{opacity:1;pointer-events:auto}
    button — episode selection stays with the bottom bar's 选集 chip. */
 body.compact #ftitle{cursor:default}
 body.compact #ftitle:hover{background:rgba(36,36,38,.62)}
+/* Full screen has no drawer: the 评论/选集 chips would toggle a
+   drawer nobody can see and leave it changed on exit, so they hide
+   there — episode selection is the title's panel. Compact mode is
+   the exception, as before: its 选集 chip toggles the compact (or,
+   in full screen, the full-screen) episode panel, and 评论 is
+   already hidden there. */
+body.full:not(.compact) #cmbtn,body.full:not(.compact) #epbtn{display:none}
 /* --- 清屏： only the picture, as MyDouyin's setClear: the bar, the side
    buttons, the full-screen title and the danmaku all go, and the cursor
    with them; a click on the picture or Escape brings them back. The

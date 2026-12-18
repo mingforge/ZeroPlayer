@@ -19,7 +19,7 @@ func (a *app) historyPage(c *ui.Context) {
 			}
 			ui.Spacer(c)
 			if len(a.history) > 0 {
-				clear := ui.ButtonBase(c.Key("clear-all")).Row().AlignItems(ui.Center).Gap(6).Padding(7, 14).Radius(6).Label("清空全部")
+				clear := ui.ButtonBase(c.Key("clear-all")).Row().AlignItems(ui.Center).Gap(6).Padding(7, 14).Radius(16).Label("清空全部")
 				clear.Background(rgba(255, 255, 255, 18+28*b2f(clear.Hovered())))
 				clear.Children(func() {
 					ui.Icon(c, iconTrash).Size(15, 15).TextColor(colorMuted)
@@ -57,7 +57,7 @@ func (a *app) historyPage(c *ui.Context) {
 
 func (a *app) historyRow(c *ui.Context, w watched, now time.Time) {
 	id := w.Series.ID
-	row := ui.Row(c.Key("h-"+id)).AlignItems(ui.Center).Gap(18).Padding(10, 12).Radius(8).
+	row := ui.Row(c.Key("h-"+id)).AlignItems(ui.Center).Gap(18).Padding(10, 12).Radius(softRadiusTile).
 		Cursor(ui.CursorPointer).Label(w.Series.Title)
 	hover := row.Hovered()
 	row.Background(rgba(255, 255, 255, 14*b2f(hover)))
@@ -65,7 +65,7 @@ func (a *app) historyRow(c *ui.Context, w watched, now time.Time) {
 		a.open(w.Series)
 	}
 	row.Children(func() {
-		ui.Box(c).Size(66, 88).Shrink(0).Radius(5).Clip().Background(colorCard).Children(func() {
+		ui.Box(c).Size(66, 88).Shrink(0).Radius(14).Clip().Background(colorCard).Children(func() {
 			pic := a.images.Get(c, w.Series.Cover, imgSmall, row.InView())
 			if pic.Img == nil || pic.Fade < 1 {
 				posterFallback(c, "", pic.Failed)
@@ -89,7 +89,7 @@ func (a *app) historyRow(c *ui.Context, w watched, now time.Time) {
 		if w.Finished {
 			label = "重新播放"
 		}
-		play := ui.ButtonBase(c.Key("play")).Row().AlignItems(ui.Center).Gap(6).Padding(7, 16, 7, 12).Radius(6).Label(label)
+		play := ui.ButtonBase(c.Key("play")).Row().AlignItems(ui.Center).Gap(6).Padding(7, 16, 7, 12).Radius(16).Label(label)
 		play.Opacity(0.35 + 0.65*b2f(hover || play.FocusVisible()))
 		play.Background(map[bool]ui.Color{true: colorWhite, false: rgba(255, 255, 255, 220)}[play.Hovered()])
 		play.Children(func() {

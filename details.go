@@ -44,8 +44,8 @@ func (a *app) detailsDialog(c *ui.Context) {
 	}
 	ui.DialogBase(c.Key("details"), &a.detailsOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(rgba(0, 0, 0, 175))
-		panel.Width(pw).MaxHeight(h-48).Radius(12).Clip().Background(rgba(24, 24, 24, 255)).
-			Shadow(0, 24, 70, 0, rgba(0, 0, 0, 200)).Label(s.Title)
+		panel.Width(pw).MaxHeight(h-48).Radius(softRadiusDrawer).Clip().Background(colorDrawerBG).
+			Border(1, colorSoftBorderDrawer).Shadow(0, 30, 96, 0, rgba(0, 0, 0, 112)).Label(s.Title)
 		ui.Scroll(c.Key("details-scroll")).MaxHeight(h - 48).TrackScroll(a.scroll("details")).Children(func() {
 			a.detailsHeader(c, s, pw)
 			ui.Column(c).Padding(8, 32, 36, 32).Gap(26).Children(func() {
@@ -76,7 +76,7 @@ func (a *app) detailsHeader(c *ui.Context, s hongguo.Series, pw float32) {
 				Angle: 180, Stops: []ui.GradientStop{{Color: withAlpha(colorBG, 60), At: 0}, {Color: rgba(24, 24, 24, 255), At: 1}}})
 		})
 		ui.Row(c).Margin(-hh, 0, 0, 0).Height(hh).Padding(40, 32, 24, 32).Gap(28).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(240, 320).Shrink(0).Radius(10).Clip().Background(colorCard).Shadow(0, 14, 40, 0, rgba(0, 0, 0, 170)).Children(func() {
+			ui.Box(c).Size(240, 320).Shrink(0).Radius(softRadiusTile).Clip().Background(colorCard).Shadow(0, 20, 60, 0, rgba(0, 0, 0, 104)).Children(func() {
 				if poster.Img == nil || poster.Fade < 1 {
 					posterFallback(c, s.Title, poster.Failed)
 				}
@@ -144,7 +144,7 @@ func (a *app) detailsEpisodes(c *ui.Context, s hongguo.Series) {
 				for b := range blocks {
 					lo, hi := b*epBlock+1, min((b+1)*epBlock, n)
 					active := b == a.detailsRange
-					pill := ui.ButtonBase(c.Key(fmt.Sprint("dblk", b))).Padding(5, 14).Radius(14).Label(fmt.Sprintf("%d-%d", lo, hi))
+					pill := ui.ButtonBase(c.Key(fmt.Sprint("dblk", b))).Padding(5, 14).Radius(13).Label(fmt.Sprintf("%d-%d", lo, hi))
 					pill.Background(map[bool]ui.Color{true: colorWhite, false: rgba(255, 255, 255, 18+22*b2f(pill.Hovered()))}[active])
 					pill.Children(func() {
 						ui.Textf(c, "%d-%d", lo, hi).FontSize(12).FontWeight(600).
@@ -159,11 +159,11 @@ func (a *app) detailsEpisodes(c *ui.Context, s hongguo.Series) {
 		lo, hi := a.detailsRange*epBlock, min((a.detailsRange+1)*epBlock, n)
 		ui.Row(c).Wrap().Gap(8).Children(func() {
 			for i := lo; i < hi; i++ {
-				ep := ui.ButtonBase(c.Key(fmt.Sprint("dep", i))).Size(58, 40).Radius(6).Center().Label(fmt.Sprintf("第 %d 集", i+1))
+				ep := ui.ButtonBase(c.Key(fmt.Sprint("dep", i))).Size(58, 40).Radius(softRadiusTile).Center().Label(fmt.Sprintf("第 %d 集", i+1))
 				cur := watchedAny && i == last
 				switch {
 				case cur:
-					ep.Background(rgba(229, 9, 20, 60)).Border(1, colorRed)
+					ep.Background(colorRed)
 				case ep.Hovered():
 					ep.Background(rgba(255, 255, 255, 46))
 				default:
@@ -171,7 +171,9 @@ func (a *app) detailsEpisodes(c *ui.Context, s hongguo.Series) {
 				}
 				ep.Children(func() {
 					col := rgba(230, 230, 230, 255)
-					if i < last && !cur {
+					if cur {
+						col = colorWhite
+					} else if i < last {
 						col = colorFaint // watched
 					}
 					ui.Textf(c, "%d", i+1).FontSize(14).FontWeight(600).TextColor(col)

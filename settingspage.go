@@ -224,7 +224,7 @@ func (a *app) refreshProtocolAsync(c *ui.Context) {
 func section(c *ui.Context, title string, rows func()) {
 	ui.Column(c.Key("sec-" + title)).Gap(8).Children(func() {
 		ui.Text(c, title).FontSize(14).FontWeight(700).TextColor(colorMuted)
-		ui.Column(c).Radius(10).Background(rgba(255, 255, 255, 10)).Border(1, rgba(255, 255, 255, 18)).Children(rows)
+		ui.Column(c).Radius(softRadiusPanel).Clip().Background(rgba(255, 255, 255, 10)).Children(rows)
 	})
 }
 

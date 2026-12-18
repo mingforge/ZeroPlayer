@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -40,8 +39,7 @@ func (a *app) loadInfo(id string, l *loaded[hongguo.SeriesInfo]) {
 	}()
 }
 
-// episodeInfo returns an episode's likes and comments, starting to load
-// them.
+// episodeInfo returns an episode's comments, starting to load them.
 func (a *app) episodeInfo(seriesID, vid string) *loaded[hongguo.EpisodeInfo] {
 	l, ok := a.epInfos[vid]
 	if !ok {
@@ -52,39 +50,15 @@ func (a *app) episodeInfo(seriesID, vid string) *loaded[hongguo.EpisodeInfo] {
 	return l
 }
 
-func (a *app) episodeIndex(seriesID, vid string) int {
-	if a.detail != nil && a.detail.ID == seriesID {
-		if a.current >= 0 && a.current < len(a.detail.VIDs) && a.detail.VIDs[a.current] == vid {
-			return a.current
-		}
-		for i, v := range a.detail.VIDs {
-			if v == vid {
-				return i
-			}
-		}
-	}
-	if cached := a.episodeCache[seriesID]; cached != nil {
-		for i, v := range cached.VIDs {
-			if v == vid {
-				return i
-			}
-		}
-	}
-	return -1
-}
-
 func (a *app) loadEpisodeInfo(seriesID, vid string, l *loaded[hongguo.EpisodeInfo]) {
 	l.loading, l.err = true, nil
-	index := a.episodeIndex(seriesID, vid)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		v, err := hongguo.EpisodeAt(ctx, seriesID, index, vid)
+		v, err := hongguo.Episode(ctx, seriesID, vid)
 		a.win.Update(func() { l.value, l.err, l.loading = v, err, false })
 	}()
 }
-
-func isLocked(err error) bool { return errors.Is(err, hongguo.ErrLocked) }
 
 // count is a number as Chinese apps show it: 7,083, 1.5万, 3.2亿.
 func count(n int) string {

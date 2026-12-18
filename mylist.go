@@ -139,12 +139,20 @@ func (a *app) myListButton(c *ui.Context, key string, s hongguo.Series, size flo
 	in := a.inMyList(s.ID)
 	label := map[bool]string{true: "从我的片单移除", false: "加入我的片单"}[in]
 	b := ui.ButtonBase(c.Key(key)).Size(size, size).Radius(size / 2).Center().Label(label).Tooltip(label)
-	b.Background(rgba(42, 42, 42, 200+40*b2f(b.Hovered()))).Border(2, withAlpha(colorWhite, uint8(150+100*b2f(b.Hovered()))))
+	// No outline: the fill alone separates it from the poster, and
+	// white once the series is in the list.
+	fg := colorWhite
+	if in {
+		fg = rgba(15, 15, 15, 255)
+		b.Background(map[bool]ui.Color{true: rgba(217, 217, 217, 255), false: colorWhite}[b.Hovered()])
+	} else {
+		b.Background(rgba(42, 42, 42, 200+40*b2f(b.Hovered())))
+	}
 	ico := iconPlus
 	if in {
 		ico = iconCheck
 	}
-	b.Children(func() { ui.Icon(c, ico).Size(size*0.5, size*0.5).TextColor(colorWhite) })
+	b.Children(func() { ui.Icon(c, ico).Size(size*0.5, size*0.5).TextColor(fg) })
 	if b.Clicked() {
 		a.toggleMyList(c, s)
 	}

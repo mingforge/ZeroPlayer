@@ -68,6 +68,26 @@ var (
 	colorShadow = rgba(0, 0, 0, 140)
 )
 
+// Soft UI tokens (v2): cards, posters and panels carry no outline at
+// all — surfaces separate by lightness and diffuse shadow. A white
+// hairline survives only where a floating surface must read against
+// the picture (watch drawer, dialogs, player bar in server.go's CSS).
+// Alphas are of 255: 8 ≈ .03, 13 ≈ .05 (the player bar).
+const (
+	softRadiusStage  = 24 // the watch stage
+	softRadiusDrawer = 26 // the watch drawer and dialogs
+	softRadiusPanel  = 22 // panels inside the drawer / dialogs
+	softRadiusTile   = 18 // episode tiles and list rows
+	softRadiusCard   = 16 // posters
+)
+
+var (
+	colorSoftBorder       = rgba(255, 255, 255, 8) // ≈ white .03, floating surfaces only
+	colorSoftBorderDrawer = rgba(255, 255, 255, 8) // ≈ white .03
+	colorDrawerBG         = rgba(27, 27, 30, 255)  // a step above colorBG
+	colorPanelBG          = rgba(255, 255, 255, 9) // ≈ white .035 over the drawer
+)
+
 // netflixTheme is a dark theme in the manner of streaming services.
 func netflixTheme() *ui.Theme {
 	t := *ui.DarkTheme()
@@ -75,7 +95,7 @@ func netflixTheme() *ui.Theme {
 	t.Surface = colorCard
 	t.SurfaceHover = rgba(56, 56, 56, 255)
 	t.SurfacePressed = rgba(70, 70, 70, 255)
-	t.Border = rgba(64, 64, 64, 255)
+	t.Border = colorSoftBorder
 	t.Text = colorWhite
 	t.TextMuted = colorMuted
 	t.Accent = colorRed
@@ -83,7 +103,7 @@ func netflixTheme() *ui.Theme {
 	t.AccentPressed = rgba(193, 17, 25, 255)
 	t.AccentText = colorWhite
 	t.Focus = rgba(255, 255, 255, 200)
-	t.Radius = 6
+	t.Radius = 16
 	return &t
 }
 
@@ -194,7 +214,7 @@ func (a *app) navBar(c *ui.Context, scrolled float32) {
 			// Logo only in the nav bar, no "ZeroPlayer" text; text only
 			// as fallback when the image cannot be decoded.
 			if img := logoImage(); img != nil {
-				ui.Image(c, img).Width(28).Height(28).Radius(7).Fit(ui.Cover)
+				ui.Image(c, img).Width(28).Height(28).Radius(9).Fit(ui.Cover)
 			} else {
 				ui.Text(c, "ZeroPlayer").FontSize(24).FontWeight(900).TextColor(colorWhite).LetterSpacing(1)
 			}
@@ -243,6 +263,8 @@ func (a *app) navBar(c *ui.Context, scrolled float32) {
 				if gear.Clicked() {
 					a.go_("settings")
 				}
+
+				a.navAccountButton(c)
 			})
 			if showWinControls {
 				a.navWindowControls(c)
@@ -267,7 +289,7 @@ func (a *app) navWindowControls(c *ui.Context) {
 		// 7px narrower than the old 46px caption strips, so this keeps the
 		// whole group the same width as the repo version and the
 		// search/history/settings icons to its left stay where they were.
-		ui.Box(c).Size(1, 18).Margin(0, 12, 0, 19).Background(rgba(255, 255, 255, 36))
+		ui.Box(c).Size(1, 18).Margin(0, 12, 0, 19).Background(rgba(255, 255, 255, 10))
 
 		minBtn := ui.ButtonBase(c.Key("win-minimize")).Size(32, 32).Radius(16).Center().Shrink(0).Margin(0, 14, 0, 0).Label("最小化").Tooltip("最小化")
 		winControlBackground(minBtn, false)

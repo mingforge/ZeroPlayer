@@ -142,14 +142,14 @@ func (a *app) searchPage(c *ui.Context) {
 
 func (a *app) searchHeroBar(c *ui.Context) {
 	focused := a.searchInput.Focused(c)
-	borderCol := rgba(255, 255, 255, 36)
+	borderCol := colorSoftBorder
 	bgCol := rgba(255, 255, 255, 14)
 	if focused {
-		borderCol = rgba(255, 255, 255, 185)
+		borderCol = rgba(255, 255, 255, 46)
 		bgCol = rgba(28, 28, 28, 255)
 	}
-	ui.Row(c.Key("search-bar-shell")).Height(56).Padding(0, 16, 0, 18).Radius(8).
-		Gap(14).AlignItems(ui.Center).Background(bgCol).Border(1.5, borderCol).Children(func() {
+	ui.Row(c.Key("search-bar-shell")).Height(56).Padding(0, 16, 0, 18).Radius(28).
+		Gap(14).AlignItems(ui.Center).Background(bgCol).Border(1, borderCol).Children(func() {
 		ui.Icon(c, iconSearch).Size(22, 22).TextColor(map[bool]ui.Color{true: colorWhite, false: colorMuted}[focused])
 		ui.TextInputBase(c.Key("search-page-input"), &a.query).
 			Bind(&a.searchInput).
@@ -248,10 +248,9 @@ func (a *app) hotSearchSection(c *ui.Context) {
 				title := h.Title
 				chip := ui.ButtonBase(c.Key(fmt.Sprintf("hot-%d", i))).
 					Row().AlignItems(ui.Center).Gap(8).
-					Padding(8, 14).Radius(6).Label(title)
+					Padding(8, 14).Radius(17).Label(title)
 				hover := chip.Hovered()
-				chip.Background(rgba(255, 255, 255, 16+22*b2f(hover))).
-					Border(1, rgba(255, 255, 255, 20+40*b2f(hover)))
+				chip.Background(rgba(255, 255, 255, 18+24*b2f(hover)))
 				chip.Children(func() {
 					if i < 3 {
 						ui.Textf(c, "%d", i+1).FontSize(13).FontWeight(800).TextColor(colorRed)

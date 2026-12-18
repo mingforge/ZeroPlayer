@@ -112,14 +112,14 @@ func avatar(c *ui.Context, a *app, url, name string, size float32) {
 func (a *app) description(c *ui.Context, s hongguo.Series) {
 	info := a.seriesInfo(s.ID).value
 	open := a.descOpen
-	box := ui.Column(c.Key("desc")).Padding(12, 14).Radius(12).Gap(8)
+	box := ui.Column(c.Key("desc")).Padding(12, 14).Radius(softRadiusPanel).Gap(8)
 	if !open {
 		box.Cursor(ui.CursorPointer)
 		if box.Clicked() {
 			a.descOpen = true
 		}
 	}
-	box.Background(rgba(255, 255, 255, 26+12*b2f(!open && box.Hovered())))
+	box.Background(rgba(255, 255, 255, 18+10*b2f(!open && box.Hovered())))
 	box.Children(func() {
 		var stats []string
 		if info != nil {
@@ -188,14 +188,14 @@ func (a *app) description(c *ui.Context, s hongguo.Series) {
 // the drawer, and its last rows could not be scrolled into view.
 func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, panelH float32) {
 	episodePanelCalls.Add(1)
-	panel := ui.Column(c.Key("episodes")).Width(width).Radius(12).Clip().Border(1, rgba(255, 255, 255, 34))
+	panel := ui.Column(c.Key("episodes")).Width(width).Radius(softRadiusPanel).Clip().Background(colorPanelBG)
 	if panelH > 0 {
 		panel.Height(panelH)
 	}
 	panel.Children(func() {
 		album, seasons := a.albumOf()
 		showSeasons := a.panelSeasons && album != ""
-		ui.Row(c).Padding(12, 16).Gap(12).AlignItems(ui.Center).Background(rgba(255, 255, 255, 16)).Children(func() {
+		ui.Row(c).Padding(12, 16).Gap(12).AlignItems(ui.Center).Background(rgba(255, 255, 255, 12)).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				if album == "" {
 					ui.Text(c, "选集").FontSize(16).FontWeight(700)
@@ -261,7 +261,7 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, panelH float3
 				ui.Row(c).Wrap().Gap(6).Children(func() {
 					for b := range blocks {
 						lo, hi := b*epBlock+1, min((b+1)*epBlock, n)
-						p := ui.ButtonBase(c.Key(fmt.Sprint("blk", b))).Padding(4, 12).Radius(8).Label(fmt.Sprintf("%d-%d", lo, hi))
+						p := ui.ButtonBase(c.Key(fmt.Sprint("blk", b))).Padding(5, 12).Radius(13).Label(fmt.Sprintf("%d-%d", lo, hi))
 						active := b == a.epRange
 						switch {
 						case active:
@@ -269,7 +269,7 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, panelH float3
 						case p.Hovered():
 							p.Background(rgba(255, 255, 255, 40))
 						default:
-							p.Background(rgba(255, 255, 255, 18))
+							p.Background(rgba(255, 255, 255, 15))
 						}
 						p.Children(func() {
 							ui.Textf(c, "%d-%d", lo, hi).FontSize(12).FontWeight(600).
@@ -284,7 +284,7 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, panelH float3
 				})
 			}
 			const gap, tileH = 6, 40
-			inner := width - 24 - 2 - 10 // the padding, the border and room for the scroll bar
+			inner := width - 24 - 2 - 10 // the padding and room for the scroll bar
 			cols := max(1, int((inner+gap)/(52+gap)))
 			tw := (inner-gap*float32(cols-1))/float32(cols) - 0.01
 			lo, hi := a.epRange*epBlock, min((a.epRange+1)*epBlock, n)
@@ -310,8 +310,9 @@ func (a *app) episodePanel(c *ui.Context, s hongguo.Series, width, panelH float3
 	})
 }
 
-// comments shows the comments on the episode, or on the series, that the
-// site shows: a few of them, newest liked first.
+// comments shows the comments on the episode (from the app comment
+// API), or on the series (from the site): a few of them, newest liked
+// first.
 func (a *app) comments(c *ui.Context, s hongguo.Series) {
 	info := a.seriesInfo(s.ID)
 	vid := a.currentVID()
@@ -338,7 +339,7 @@ func (a *app) comments(c *ui.Context, s hongguo.Series) {
 				label  string
 			}{{false, "本集评论"}, {true, "全剧剧评"}} {
 				on := a.seriesTab == t.series
-				chip := ui.ButtonBase(c.Key(t.label)).Height(32).Padding(0, 12).Radius(8).Center().Label(t.label)
+				chip := ui.ButtonBase(c.Key(t.label)).Height(32).Padding(0, 14).Radius(16).Center().Label(t.label)
 				switch {
 				case on:
 					chip.Background(colorWhite)
@@ -379,14 +380,6 @@ func (a *app) comments(c *ui.Context, s hongguo.Series) {
 		case loading:
 			ui.Spinner(c).FontSize(20)
 			return
-		case isLocked(err):
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, "官网未开放这一集的评论。").FontSize(14).TextColor(colorMuted)
-				if linkButton(c, "to-series", "看全剧剧评").Clicked() {
-					a.seriesTab = true
-				}
-			})
-			return
 		case err != nil:
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "评论加载失败："+err.Error()).FontSize(14).TextColor(colorMuted)
@@ -404,7 +397,11 @@ func (a *app) comments(c *ui.Context, s hongguo.Series) {
 			comment(c, a, fmt.Sprint("c", i), r, now)
 		}
 		if total > len(list) {
-			ui.Textf(c, "官网只公开了 %d 条评论，更多请到红果短剧 App 查看。", len(list)).FontSize(12).TextColor(colorFaint)
+			if a.seriesTab {
+				ui.Textf(c, "官网只公开了 %d 条评论，更多请到红果短剧 App 查看。", len(list)).FontSize(12).TextColor(colorFaint)
+			} else {
+				ui.Textf(c, "已显示 %d 条评论，更多请到红果短剧 App 查看。", len(list)).FontSize(12).TextColor(colorFaint)
+			}
 		}
 	})
 }
@@ -475,13 +472,13 @@ func (a *app) recommend(s hongguo.Series, n int) []hongguo.Series {
 // recCard is a series in the side column: its poster, with its title,
 // tags and episodes beside it.
 func (a *app) recCard(c *ui.Context, o hongguo.Series, width float32) {
-	card := ui.ButtonBase(c.Key("rec" + o.ID)).Width(width).Padding(4).Radius(10).Gap(12).AlignItems(ui.Start).Label(o.Title)
+	card := ui.ButtonBase(c.Key("rec" + o.ID)).Width(width).Padding(4).Radius(softRadiusTile).Gap(12).AlignItems(ui.Start).Label(o.Title)
 	hover := card.Hovered()
 	if hover {
 		card.Background(rgba(255, 255, 255, 18))
 	}
 	card.Children(func() {
-		ui.Box(c).Size(84, 112).Shrink(0).Radius(8).Clip().Background(colorCard).Children(func() {
+		ui.Box(c).Size(84, 112).Shrink(0).Radius(softRadiusCard).Clip().Background(colorCard).Children(func() {
 			pic := a.images.Get(c, o.Cover, imgSmall, card.InView())
 			if pic.Img == nil || pic.Fade < 1 {
 				posterFallback(c, o.Title, pic.Failed)

@@ -541,7 +541,6 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 	// episodes in album_detail (verified live 2026-12-15, 《合集2》202集).
 	notReleased := false
 	if d, err := episodesViaAppVideoDetail(ctx, seriesID); err == nil {
-		rememberSeriesVIDs(seriesID, d.VIDs)
 		return d, nil
 	} else {
 		if errors.Is(err, ErrNotReleased) {
@@ -553,7 +552,6 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 		lastErr = err
 	}
 	if d, err := episodesViaAppPreload(ctx, seriesID); err == nil {
-		rememberSeriesVIDs(seriesID, d.VIDs)
 		return d, nil
 	} else {
 		if errors.Is(err, ErrNotReleased) {
@@ -565,7 +563,6 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 		lastErr = err
 	}
 	if d, err := episodesViaAlbumDetail(ctx, seriesID); err == nil {
-		rememberSeriesVIDs(seriesID, d.VIDs)
 		return d, nil
 	} else {
 		if ctx.Err() != nil {
@@ -579,7 +576,6 @@ func Episodes(ctx context.Context, seriesID string) (*Detail, error) {
 	} {
 		d, err := episodesFrom(ctx, u, seriesID)
 		if err == nil {
-			rememberSeriesVIDs(seriesID, d.VIDs)
 			return d, nil
 		}
 		if ctx.Err() != nil {

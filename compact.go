@@ -449,7 +449,7 @@ func (a *app) compactEpisodePanel(c *ui.Context, h float32) {
 		panelH = 160
 	}
 	ui.Column(c.Key("compact-episodes-panel")).Shrink(0).Width(panelW).Height(h).
-		Background(colorBG).Border(1, rgba(255, 255, 255, 34)).
+		Background(colorDrawerBG).Border(1, colorSoftBorderDrawer).
 		Padding(navHeight+8, 12, 12, 12).Gap(8).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "选集").FontSize(16).FontWeight(700)

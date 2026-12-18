@@ -123,8 +123,8 @@ func (a *app) updateDialog(c *ui.Context) {
 	pw := min(w-80, 440)
 	ui.DialogBase(c.Key("update"), &a.updatePrompt, func(backdrop, panel ui.Element) {
 		backdrop.Background(rgba(0, 0, 0, 175))
-		panel.Width(pw).MaxHeight(h-48).Radius(12).Clip().Background(rgba(24, 24, 24, 255)).
-			Shadow(0, 24, 70, 0, rgba(0, 0, 0, 200)).Label("发现新版本")
+		panel.Width(pw).MaxHeight(h-48).Radius(softRadiusDrawer).Clip().Background(colorDrawerBG).
+			Border(1, colorSoftBorderDrawer).Shadow(0, 30, 96, 0, rgba(0, 0, 0, 112)).Label("发现新版本")
 		ui.Column(c).Padding(24, 28).Gap(18).Children(func() {
 			msg := "有新版本可用，更新会在后台下载，下载完重启应用生效。"
 			if ver != "" {
@@ -132,7 +132,7 @@ func (a *app) updateDialog(c *ui.Context) {
 			}
 			ui.Text(c, msg).FontSize(14).LineHeight(1.6)
 			ui.Row(c).Gap(12).Justify(ui.End).Children(func() {
-				later := ui.ButtonBase(c.Key("update-later")).Padding(8, 18).Radius(8).Label("暂时不更新")
+				later := ui.ButtonBase(c.Key("update-later")).Padding(8, 18).Radius(18).Label("暂时不更新")
 				later.Background(rgba(255, 255, 255, 18+22*b2f(later.Hovered())))
 				later.Children(func() {
 					ui.Text(c, "暂时不更新").FontSize(14).FontWeight(600)
@@ -141,7 +141,7 @@ func (a *app) updateDialog(c *ui.Context) {
 					a.updatePrompt = false
 					a.updateDismissedFor = ver
 				}
-				now := ui.ButtonBase(c.Key("update-now")).Padding(8, 18).Radius(8).Label("立即更新")
+				now := ui.ButtonBase(c.Key("update-now")).Padding(8, 18).Radius(18).Label("立即更新")
 				now.Background(map[bool]ui.Color{true: rgba(244, 6, 18, 255), false: colorRed}[now.Hovered()])
 				now.Children(func() {
 					ui.Text(c, "立即更新").FontSize(14).FontWeight(700).TextColor(colorWhite)
@@ -310,7 +310,7 @@ func (a *app) navUpdateButton(c *ui.Context) {
 		}
 		btn := ui.ButtonBase(c.Key("nav-update")).Size(32, 32).Radius(16).Center().
 			Disabled(true).Label("正在下载更新").Tooltip(tip)
-		btn.Background(withAlpha(colorRed, 48)).Border(1, withAlpha(colorRed, 140))
+		btn.Background(withAlpha(colorRed, 64))
 		btn.Children(func() {
 			ui.Spinner(c).FontSize(16).TextColor(colorWhite).Label("正在下载更新")
 		})
@@ -414,7 +414,7 @@ func (a *app) navProtocolUpdateButton(c *ui.Context) {
 	if a.protocolUpdating {
 		btn := ui.ButtonBase(c.Key("nav-protocol-update")).Size(32, 32).Radius(16).Center().
 			Disabled(true).Label("正在更新策略").Tooltip("正在更新取源策略…")
-		btn.Background(withAlpha(colorRed, 48)).Border(1, withAlpha(colorRed, 140))
+		btn.Background(withAlpha(colorRed, 64))
 		btn.Children(func() {
 			ui.Spinner(c).FontSize(16).TextColor(colorWhite).Label("正在更新策略")
 		})

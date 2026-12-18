@@ -147,8 +147,8 @@ func (a *app) heroBanner(c *ui.Context, s hongguo.Series, extra func()) {
 			// The poster keeps to the right edge however wide the window.
 			ui.Spacer(c)
 			if ph := h - navHeight - 28 - 96; poster.Img != nil {
-				ui.Image(c, poster.Img).Height(ph).Width(ph*3/4).Shrink(0).Fit(ui.Cover).Radius(10).Opacity(poster.Fade).
-					Shadow(0, 18, 50, 0, rgba(0, 0, 0, 170))
+				ui.Image(c, poster.Img).Height(ph).Width(ph*3/4).Shrink(0).Fit(ui.Cover).Radius(softRadiusTile).Opacity(poster.Fade).
+					Shadow(0, 24, 72, 0, rgba(0, 0, 0, 104))
 			}
 		})
 	})
@@ -158,8 +158,8 @@ func (a *app) heroBanner(c *ui.Context, s hongguo.Series, extra func()) {
 func metaRow(c *ui.Context, s hongguo.Series, size float32) {
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
 		if s.EpisodeLabel != "" {
-			ui.Text(c, s.EpisodeLabel).FontSize(size-1).FontWeight(700).Padding(1, 6).Radius(3).
-				Border(1, withAlpha(colorWhite, 120)).TextColor(colorWhite)
+			ui.Text(c, s.EpisodeLabel).FontSize(size-1).FontWeight(700).Padding(2, 8).Radius(10).
+				Background(rgba(255, 255, 255, 26)).TextColor(colorWhite)
 		}
 		for i, tag := range firstN(s.Tags, 4) {
 			if i > 0 {
@@ -171,7 +171,7 @@ func metaRow(c *ui.Context, s hongguo.Series, size float32) {
 }
 
 func bigButton(c *ui.Context, key string, ico *ui.SVG, label string, primary bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Padding(10, 26, 10, 20).Radius(6).Gap(10).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c.Key(key)).Padding(10, 26, 10, 20).Radius(22).Gap(10).AlignItems(ui.Center).Label(label)
 	fg := colorWhite
 	switch {
 	case primary && b.Hovered():
@@ -215,46 +215,57 @@ func (a *app) posterRow(c *ui.Context, key, title string, f *feed, more func()) 
 		case len(f.items) == 0:
 			ui.Row(c).Padding(10, pagePad).Gap(cardGap).Children(func() {
 				for i := range 7 {
-					ui.Box(c.Key(i)).Size(cardW, cardW*4/3).Radius(6).Background(colorCard)
+					ui.Box(c.Key(i)).Size(cardW, cardW*4/3).Radius(softRadiusCard).Background(colorCard)
 				}
 			})
 			return
 		}
-		st := a.scroll("row-" + key)
-		box := ui.Box(c.Key("strip"))
-		over := box.Hovered()
-		box.Children(func() {
-			ui.ScrollHorizontal(c).TrackScroll(st).Scrollbars(false).HandleInput(a.rowScroll(st)).Padding(12, pagePad, 34, pagePad).Gap(cardGap).
-				Children(func() {
-					for _, s := range f.items {
-						a.posterCard(c, s, cardW, "", nil)
-					}
-					if f.more() {
-						a.moreCard(c, key, f)
-					}
-				})
-			w, _ := c.Size()
-			arrow := func(name string, ico *ui.SVG, left bool, show bool) {
-				b := ui.ButtonBase(c.Key(name)).Absolute().Top(12).Bottom(34).Width(pagePad - 6).Center().Label(name)
-				if left {
-					b.Left(0)
-				} else {
-					b.Right(0)
-				}
-				o := b.Animate("o", b2f(over && show), 150*time.Millisecond)
-				b.Opacity(o).Background(rgba(20, 20, 20, 150+60*b2f(b.Hovered())))
-				b.Children(func() { ui.Icon(c, ico).Size(26, 26).TextColor(colorWhite) })
-				if b.Clicked() && show {
-					dx := w - 2*pagePad - cardW
-					if left {
-						dx = -dx
-					}
-					st.ScrollTo(st.X+dx, 0, ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.EaseInOut})
-				}
+		a.rowStrip(c, "row-"+key, cardGap, func() {
+			for _, s := range f.items {
+				a.posterCard(c, s, cardW, "", nil)
 			}
-			arrow("向左", iconChevronLeft, true, st.X > 1)
-			arrow("向右", iconChevronRight, false, st.X < st.MaxX-1)
+			if f.more() {
+				a.moreCard(c, key, f)
+			}
 		})
+	})
+}
+
+// rowStrip is a horizontally scrolling strip of cards with the
+// poster's row arrows: they fade in while the pointer is over the
+// strip, the one at the end the strip has reached stays hidden, and
+// a click slides about a screen. Every home row — the category
+// rows, continue watching, My List and the chart — shares it, so
+// they all scroll the same way. scrollKey names the strip's scroll
+// state, kept across frames and pages.
+func (a *app) rowStrip(c *ui.Context, scrollKey string, gap float32, content func()) {
+	st := a.scroll(scrollKey)
+	box := ui.Box(c.Key("strip-" + scrollKey))
+	over := box.Hovered()
+	box.Children(func() {
+		ui.ScrollHorizontal(c).TrackScroll(st).Scrollbars(false).HandleInput(a.rowScroll(st)).
+			Padding(12, pagePad, 34, pagePad).Gap(gap).Children(content)
+		w, _ := c.Size()
+		arrow := func(name string, ico *ui.SVG, left bool, show bool) {
+			b := ui.ButtonBase(c.Key(name)).Absolute().Top(12).Bottom(34).Width(pagePad - 6).Center().Label(name)
+			if left {
+				b.Left(0)
+			} else {
+				b.Right(0)
+			}
+			o := b.Animate("o", b2f(over && show), 150*time.Millisecond)
+			b.Opacity(o).Background(rgba(20, 20, 20, 140+60*b2f(b.Hovered())))
+			b.Children(func() { ui.Icon(c, ico).Size(26, 26).TextColor(colorWhite) })
+			if b.Clicked() && show {
+				dx := w - 2*pagePad - cardW
+				if left {
+					dx = -dx
+				}
+				st.ScrollTo(st.X+dx, 0, ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.EaseInOut})
+			}
+		}
+		arrow("向左", iconChevronLeft, true, st.X > 1)
+		arrow("向右", iconChevronRight, false, st.X < st.MaxX-1)
 	})
 }
 
@@ -279,7 +290,7 @@ func posterFallback(c *ui.Context, title string, failed bool) {
 
 // moreCard ends a row with a card loading its next page.
 func (a *app) moreCard(c *ui.Context, key string, f *feed) {
-	b := ui.ButtonBase(c.Key("more-card")).Size(cardW, cardW*4/3).Shrink(0).Radius(6).Center().Column().Gap(8).Label("加载更多")
+	b := ui.ButtonBase(c.Key("more-card")).Size(cardW, cardW*4/3).Shrink(0).Radius(softRadiusCard).Center().Column().Gap(8).Label("加载更多")
 	b.Background(map[bool]ui.Color{true: rgba(56, 56, 56, 255), false: colorCard}[b.Hovered()])
 	b.Children(func() {
 		if f.loading {
@@ -318,8 +329,8 @@ func (a *app) posterCard(c *ui.Context, s hongguo.Series, width float32, note st
 		}
 	}
 	card.Children(func() {
-		ui.Box(c).Width(width).Height(width*4/3).Radius(6).Clip().Background(colorCard).
-			Shadow(0, 10*k, 28*k, 0, rgba(0, 0, 0, 160*k)).Children(func() {
+		ui.Box(c).Width(width).Height(width*4/3).Radius(softRadiusCard).Clip().Background(colorCard).
+			Shadow(0, 14*k, 44*k, 0, rgba(0, 0, 0, 118*k)).Children(func() {
 			pic := a.images.Get(c, s.Cover, imgSmall, card.InView())
 			if pic.Img == nil || pic.Fade < 1 {
 				posterFallback(c, s.Title, pic.Failed)
@@ -330,7 +341,7 @@ func (a *app) posterCard(c *ui.Context, s hongguo.Series, width float32, note st
 			// The episode count over the poster's corner.
 			if s.EpisodeLabel != "" && note == "" {
 				ui.Text(c, s.EpisodeLabel).Absolute().Right(6).Bottom(6).FontSize(10).FontWeight(600).
-					Padding(2, 6).Radius(4).Background(rgba(0, 0, 0, 170)).TextColor(colorWhite)
+					Padding(2, 7).Radius(10).Background(rgba(0, 0, 0, 150)).TextColor(colorWhite)
 			}
 			if extra != nil && extra.progress > 0 {
 				ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(4).Background(rgba(255, 255, 255, 60)).Children(func() {
@@ -338,12 +349,12 @@ func (a *app) posterCard(c *ui.Context, s hongguo.Series, width float32, note st
 				})
 			}
 			if hover {
-				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(6).Border(2, withAlpha(colorWhite, 200))
+				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(softRadiusCard).Border(1, withAlpha(colorWhite, 38))
 				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Children(func() {
 					ui.Box(c).Size(48, 48).Radius(24).Center().Background(rgba(0, 0, 0, 150)).
-						Border(2, colorWhite).Children(func() {
-						ui.Icon(c, iconPlayFill).Size(20, 20).TextColor(colorWhite).Margin(0, 0, 0, 3)
-					})
+						Children(func() {
+							ui.Icon(c, iconPlayFill).Size(20, 20).TextColor(colorWhite).Margin(0, 0, 0, 3)
+						})
 				})
 				if extra != nil && extra.remove != nil {
 					tip := extra.removeLabel
@@ -352,7 +363,7 @@ func (a *app) posterCard(c *ui.Context, s hongguo.Series, width float32, note st
 					}
 					x := ui.ButtonBase(c.Key("remove")).Absolute().Top(6).Right(6).Size(26, 26).Radius(13).Center().
 						Label(tip).Tooltip(tip)
-					x.Background(rgba(0, 0, 0, 150+80*b2f(x.Hovered()))).Border(1, withAlpha(colorWhite, 160))
+					x.Background(rgba(0, 0, 0, 150+80*b2f(x.Hovered())))
 					x.Children(func() { ui.Icon(c, iconClose).Size(14, 14).TextColor(colorWhite) })
 					if x.Clicked() {
 						extra.remove()
@@ -391,16 +402,15 @@ func (a *app) continueRow(c *ui.Context) {
 				a.scroll("history").Y = 0
 			}
 		})
-		ui.ScrollHorizontal(c).TrackScroll(a.scroll("row-continue")).Scrollbars(false).HandleInput(a.rowScroll(a.scroll("row-continue"))).Padding(12, pagePad, 34, pagePad).Gap(cardGap).
-			Children(func() {
-				for _, w := range list {
-					id := w.Series.ID
-					a.posterCard(c, w.Series, cardW, watchNote(w), &cardExtra{
-						progress: w.progress(),
-						remove:   func() { a.forget(c, id) },
-					})
-				}
-			})
+		a.rowStrip(c, "row-continue", cardGap, func() {
+			for _, w := range list {
+				id := w.Series.ID
+				a.posterCard(c, w.Series, cardW, watchNote(w), &cardExtra{
+					progress: w.progress(),
+					remove:   func() { a.forget(c, id) },
+				})
+			}
+		})
 	})
 }
 
@@ -417,13 +427,11 @@ func (a *app) myListRow(c *ui.Context) {
 				a.scroll("mylist").Y = 0
 			}
 		})
-		st := a.scroll("row-mylist")
-		ui.ScrollHorizontal(c).TrackScroll(st).Scrollbars(false).HandleInput(a.rowScroll(st)).Padding(12, pagePad, 34, pagePad).Gap(cardGap).
-			Children(func() {
-				for _, s := range firstN(a.myListSeries(), 30) {
-					a.posterCard(c, s, cardW, "", nil)
-				}
-			})
+		a.rowStrip(c, "row-mylist", cardGap, func() {
+			for _, s := range firstN(a.myListSeries(), 30) {
+				a.posterCard(c, s, cardW, "", nil)
+			}
+		})
 	})
 }
 

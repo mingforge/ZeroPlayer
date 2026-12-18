@@ -248,10 +248,13 @@ type app struct {
 
 	// QR sign-in (web passport): the saved account, the QR image
 	// being shown, its status line, and whether polling runs.
-	account   *hongguo.Account
-	qrImage   ui.ImageSource
-	qrState   string
-	qrPolling bool
+	account *hongguo.Account
+	// accountOpen shows the account popover under the nav bar's
+	// account button (see accountui.go).
+	accountOpen bool
+	qrImage     ui.ImageSource
+	qrState     string
+	qrPolling   bool
 
 	// Hot-updatable protocol policy status.
 	protocolStatus   hongguo.ProtocolStatus
@@ -959,6 +962,14 @@ func (a *app) applyPageWindow() {
 // bottom bar. Asking for the tab it already shows closes it, as the
 // drawer's own toggle does.
 func (a *app) openDrawerTab(tab string) {
+	if a.playerFull && !a.compactMode {
+		// Full screen has no drawer — the 评论/选集 chips are hidden
+		// there (server.go) and the episode panel opens from the
+		// title instead. Leave the drawer's state exactly as it
+		// was, so leaving full screen finds it unchanged. Compact
+		// mode under full screen keeps its own handling below.
+		return
+	}
 	if a.win == nil {
 		return
 	}

@@ -241,19 +241,19 @@ func (a *app) seasonsPanel(c *ui.Context, l *loaded[[]hongguo.Season], width flo
 func (a *app) seasonRow(c *ui.Context, s hongguo.Season, width float32) {
 	cur := a.detail != nil && a.detail.ID == s.ID
 	unreleased := !cur && s.EpisodeCount <= 0 && s.EpisodeLabel == ""
-	row := ui.ButtonBase(c.Key("season" + s.ID)).Width(width).Padding(8).Radius(10).Gap(12).AlignItems(ui.Center).
+	row := ui.ButtonBase(c.Key("season" + s.ID)).Width(width).Padding(8).Radius(softRadiusTile).Gap(12).AlignItems(ui.Center).
 		Disabled(unreleased).Label(fmt.Sprintf("第%d季 %s", s.Index, s.Title))
 	hover := row.Hovered() && !unreleased
 	switch {
 	case cur:
-		row.Background(rgba(255, 255, 255, 22)).Border(1, withAlpha(colorRed, 160))
+		row.Background(rgba(229, 9, 20, 38))
 	case hover:
 		row.Background(rgba(255, 255, 255, 22))
 	default:
 		row.Background(rgba(255, 255, 255, 10))
 	}
 	row.Children(func() {
-		ui.Box(c).Size(48, 64).Shrink(0).Radius(6).Clip().Background(colorCard).Children(func() {
+		ui.Box(c).Size(48, 64).Shrink(0).Radius(12).Clip().Background(colorCard).Children(func() {
 			pic := a.images.Get(c, s.Cover, imgSmall, row.InView())
 			if pic.Img == nil || pic.Fade < 1 {
 				posterFallback(c, s.Title, pic.Failed)
@@ -287,7 +287,7 @@ func (a *app) seasonRow(c *ui.Context, s hongguo.Season, width float32) {
 			return
 		}
 		if unreleased {
-			ui.Text(c, "待上线").Shrink(0).FontSize(12).FontWeight(600).Padding(6, 12).Radius(8).
+			ui.Text(c, "待上线").Shrink(0).FontSize(12).FontWeight(600).Padding(6, 12).Radius(13).
 				TextColor(colorFaint).Background(rgba(255, 255, 255, 12))
 			return
 		}
@@ -295,7 +295,7 @@ func (a *app) seasonRow(c *ui.Context, s hongguo.Season, width float32) {
 		if w, ok := a.watchOf(s.ID); ok && !w.Finished {
 			label = "继续"
 		}
-		ui.Text(c, label).Shrink(0).FontSize(13).FontWeight(600).Padding(7, 16).Radius(8).
+		ui.Text(c, label).Shrink(0).FontSize(13).FontWeight(600).Padding(7, 16).Radius(15).
 			Background(rgba(255, 255, 255, 26+30*b2f(hover)))
 	})
 	if row.Clicked() && !cur && !unreleased {
@@ -513,7 +513,7 @@ func (a *app) albumRow(c *ui.Context, cw float32) {
 						removeLabel: "取消订阅合集",
 					})
 					if fresh {
-						ui.Text(c, "新季").Absolute().Left(8).Top(8).FontSize(11).FontWeight(800).Padding(3, 8).Radius(4).
+						ui.Text(c, "新季").Absolute().Left(8).Top(8).FontSize(11).FontWeight(800).Padding(3, 8).Radius(10).
 							Background(colorRed).TextColor(colorWhite)
 					}
 				})

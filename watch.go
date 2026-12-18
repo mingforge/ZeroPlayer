@@ -119,7 +119,8 @@ func (a *app) watchPage(c *ui.Context) {
 			a.watchTopStrip(c, *s, w)
 			ui.Row(c).Width(w - 2*shellPad).Height(stageH).Gap(shellGap).Children(func() {
 				// The stage: the video fills it, black behind it.
-				ui.Box(c.Key("stage")).Width(stageW).Height(stageH).Radius(12).Clip().Background(rgba(0, 0, 0, 255)).Children(func() {
+				ui.Box(c.Key("stage")).Width(stageW).Height(stageH).Radius(softRadiusStage).Clip().Background(rgba(0, 0, 0, 255)).
+					Border(1, colorSoftBorder).Shadow(0, 28, 84, 0, rgba(0, 0, 0, 88)).Children(func() {
 					ui.WebView(c, a.player).Width(stageW).Height(stageH).Background(rgba(0, 0, 0, 255)).
 						Children(func() { a.playerOverlay(c) })
 				})
@@ -219,8 +220,9 @@ func (a *app) watchDrawer(c *ui.Context, width, height float32) {
 	if bodyH < 160 {
 		bodyH = 160
 	}
-	ui.Column(c.Key("watch-drawer")).Width(width).Height(height).Shrink(0).Radius(12).Clip().
-		Background(colorCard).Border(1, rgba(255, 255, 255, 34)).Padding(12).Gap(8).Children(func() {
+	ui.Column(c.Key("watch-drawer")).Width(width).Height(height).Shrink(0).Radius(softRadiusDrawer).Clip().
+		Background(colorDrawerBG).Border(1, colorSoftBorderDrawer).
+		Shadow(0, 28, 84, 0, rgba(0, 0, 0, 80)).Padding(12).Gap(8).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, s.Title).FontSize(15).FontWeight(700).SingleLine()
@@ -239,10 +241,10 @@ func (a *app) watchDrawer(c *ui.Context, width, height float32) {
 		}
 		ui.Row(c).Gap(4).Height(40).AlignItems(ui.Center).Children(func() {
 			for i, label := range []string{"选集", "简介", "评论", "推荐"} {
-				tab := ui.ButtonBase(c.Key("dtab"+label)).Padding(8, 12).Radius(8).Label(label)
+				tab := ui.ButtonBase(c.Key("dtab"+label)).Padding(8, 16).Radius(17).Label(label)
 				active := a.drawerTab == i
 				if active {
-					tab.Background(rgba(255, 255, 255, 26))
+					tab.Background(rgba(255, 255, 255, 33))
 				} else {
 					tab.Background(withAlpha(colorWhite, uint8(12*b2f(tab.Hovered()))))
 				}
@@ -325,7 +327,7 @@ func (a *app) fullPanelContent(c *ui.Context, h float32) {
 	const pad = 20
 	inner := float32(fullPanelWidth - 2*16 - 2*pad)
 	ui.Column(c).Absolute().Left(0).Top(0).Width(fullPanelWidth).Height(h).Padding(16).Children(func() {
-		ui.Column(c).Grow(1).MinHeight(0).Radius(16).Clip().Border(1, rgba(255, 255, 255, 34)).Background(rgba(255, 255, 255, 8)).Children(func() {
+		ui.Column(c).Grow(1).MinHeight(0).Radius(softRadiusPanel).Clip().Background(colorPanelBG).Children(func() {
 			ui.Scroll(c.Key("full-panel-scroll")).Grow(1).MinHeight(0).Children(func() {
 				ui.Column(c).Padding(pad).Gap(16).Children(func() {
 					ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
@@ -349,15 +351,15 @@ func (a *app) fullPanelContent(c *ui.Context, h float32) {
 
 func (a *app) episodeTile(c *ui.Context, i int, width float32) {
 	cur := i == a.current
-	ep := ui.ButtonBase(c.Key(i)).Size(width, 40).Radius(6).Center().Label(fmt.Sprintf("第 %d 集", i+1))
+	ep := ui.ButtonBase(c.Key(i)).Size(width, 40).Radius(softRadiusTile).Center().Label(fmt.Sprintf("第 %d 集", i+1))
 	hover := ep.Hovered()
 	switch {
 	case cur:
 		ep.Background(colorRed)
 	case hover:
-		ep.Background(rgba(255, 255, 255, 46)).Border(1, withAlpha(colorWhite, 120))
+		ep.Background(rgba(255, 255, 255, 46))
 	default:
-		ep.Background(rgba(255, 255, 255, 20))
+		ep.Background(rgba(255, 255, 255, 15))
 	}
 	ep.Children(func() {
 		if cur && a.job != nil && a.job.Playable() {
@@ -406,7 +408,7 @@ func (a *app) playerOverlay(c *ui.Context) {
 		return
 	}
 	white := rgba(255, 255, 255, 235)
-	ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(12).Clip().Background(rgba(0, 0, 0, 255)).Children(func() {
+	ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(softRadiusStage).Clip().Background(rgba(0, 0, 0, 255)).Children(func() {
 		if a.series != nil {
 			if pic := a.images.Get(c, a.series.Cover, imgSmall, true); pic.Img != nil {
 				ui.Image(c, pic.Img).Fill().Fit(ui.Cover).Blur(24).Opacity(0.35)
