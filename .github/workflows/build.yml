@@ -32,23 +32,20 @@ jobs:
               --title "$GITHUB_REF_NAME" --generate-notes
           fi
 
+  # Windows and Linux gate the release: publish needs only this job.
   build:
     needs: draft-release
     # Runs for tags after the draft exists, and alone for manual runs.
     if: ${{ !failure() && !cancelled() }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           # MyGo needs no cgo: Ubuntu cross-compiles Windows, NSIS makes the installers.
           - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
-          # macOS builds on a Mac runner and signs ad hoc (mygo.config.ts has
-          # no signing identity): no certificate or notarization secrets
-          # needed. The .dmg is unsigned for Gatekeeper: first launch needs
-          # right-click > Open (or Open Anyway in System Settings).
-          - { name: macOS, os: macos-latest, platform: "darwin/arm64,darwin/amd64" }
           - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
     steps:
       - uses: actions/checkout@v7
@@ -118,12 +115,105 @@ jobs:
           # The manifests last: apps read them from the latest release.
           gh release upload "$GITHUB_REF_NAME" --clobber build/*/update-*.json
 
+  # macOS never gates the release. Mac runners can sit queued until
+  # GitHub cancels the job for capacity (seen 2026-12-19, twice), which
+  # used to block publish for everyone. This job runs beside publish:
+  # if it finishes first its assets are simply there; if it finishes
+  # after publish, it uploads to the published release and removes the
+  # pending note publish left; if it fails or is cancelled, the release
+  # stands without Mac assets and the note says so.
+  build-macos:
+    needs: draft-release
+    if: ${{ !failure() && !cancelled() }}
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      # Signs ad hoc (mygo.config.ts has no signing identity): no
+      # certificate or notarization secrets needed. The .dmg is unsigned
+      # for Gatekeeper: first launch needs right-click > Open (or Open
+      # Anyway in System Settings).
+      - name: Build
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: bun run build -- -platform "darwin/arm64,darwin/amd64"
+      - name: Check the build made its updates
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          for target in darwin-arm64 darwin-amd64; do
+            test -s "build/$target/update-$target.json" || { echo "no update manifest for $target"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zeroplayer-macOS
+          if-no-files-found: error
+          path: |
+            build/*/*.dmg
+            build/*/*.tar.gz
+            build/*/*.delta
+            build/*/update-*.json
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            build/*/*.dmg build/*/*.tar.gz build/*/*.delta
+          # The manifests last: apps read them from the latest release.
+          gh release upload "$GITHUB_REF_NAME" --clobber build/*/update-*.json
+      # If publish already went out without us, it left a pending note;
+      # remove it now that the Mac assets are up. Poll briefly: publish
+      # may be adding the note at the same moment we finish uploading.
+      - name: Clear the macOS pending note
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 12); do
+            body=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+            if printf '%s' "$body" | grep -q 'macos-pending'; then
+              printf '%s\n' "$body" | grep -v 'macos-pending' > /tmp/notes.md
+              gh release edit "$GITHUB_REF_NAME" --notes-file /tmp/notes.md
+              break
+            fi
+            sleep 10
+          done
+
+  # Publishes as soon as Windows and Linux are up. macOS is not a
+  # dependency: a queued, cancelled, or failed Mac job must not hold
+  # the release hostage. If the Mac assets are not there yet, the
+  # release notes say they are coming; build-macos removes that note
+  # when it uploads, whenever that happens.
   publish:
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        shell: bash
+        run: |
+          assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          if printf '%s\n' "$assets" | grep -q '\.dmg$'; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          else
+            body=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+            {
+              printf '%s\n\n' "$body"
+              printf '> macOS 版构建中，完成后补上本页资产。<!-- macos-pending -->\n'
+            } > /tmp/notes.md
+            gh release edit "$GITHUB_REF_NAME" --draft=false --notes-file /tmp/notes.md
+          fi

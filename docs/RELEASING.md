@@ -26,6 +26,14 @@
    最新版 Release 里的全量包，不需要任何旧 Release。
 4. **协议热更新**走 `protocol-latest`，与版本 Release 无关。
 
+## macOS 不阻塞发布
+
+Mac runner 容量不足时会长时间排队甚至被 GitHub 取消（2026-12-19
+v1.2.1 连遇两次）。`build.yml` 里 macOS 是独立 job，不在 publish 的
+依赖里：Windows/Linux 成功即发布，mac 资产没到时 Release 说明会标注
+「macOS 版构建中」，mac job 完成后上传资产并自动撤掉标注；mac 失败或
+被取消也不挡发布，说明里的标注保留，之后重跑失败 job 可后补资产。
+
 ## 清理步骤
 
 1. 新版 Release 发布完成，确认它被标记为 latest、资产齐全。
