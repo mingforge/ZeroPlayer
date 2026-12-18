@@ -1,7 +1,7 @@
 name: Probe
 
 # Daily live health probe: force every signing route and redundancy
-# path against the real Hongguo service, one by one. Redundancy hides
+# path against the real upstream service, one by one. Redundancy hides
 # dead routes during normal playback, so each path is exercised alone
 # and compared against the all-pass baseline. A red run means some
 # path flipped from pass to fail even if playback still works.

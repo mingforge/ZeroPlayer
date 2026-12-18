@@ -1,6 +1,6 @@
 name: Live Contract
 
-# Daily live verification against upstream Hongguo APIs: catalog, search,
+# Daily live verification against upstream platform APIs: catalog, search,
 # episodes, playback resolution, CENC decryption, and ffmpeg frame decode.
 # Uploads only redacted shape/metric summaries (never URLs, IDs, or keys).
 on:
