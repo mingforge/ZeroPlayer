@@ -140,11 +140,16 @@ func TestServeGrowingFails(t *testing.T) {
 }
 
 func TestMediaKey(t *testing.T) {
+	// An explicit top-tier choice keeps its own key, distinct from the
+	// automatic entry that may hold a lower rendition.
+	if got := (&app{quality: 1080}).mediaKey("123"); got != "123_1080" {
+		t.Errorf("explicit top-tier mediaKey = %s, want 123_1080", got)
+	}
 	for _, c := range []struct {
 		vid string
 		px  int
 		key string
-	}{{"123", 0, "123"}, {"123", 720, "123_720"}} {
+	}{{"123", 0, "123"}, {"123", 720, "123_720"}, {"123", 1080, "123_1080"}} {
 		key := mediaKey(c.vid, c.px)
 		if key != c.key || !keyPattern.MatchString(key) {
 			t.Errorf("mediaKey(%s, %d) = %s", c.vid, c.px, key)

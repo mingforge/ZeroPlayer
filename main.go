@@ -130,7 +130,8 @@ type app struct {
 	aspects   map[string]float32 // width over height, by episode
 	autoNext  bool
 	holdLock  bool
-	epRange   int // which block of 50 episodes the list shows
+	prefs     playerPrefs // the player page's choices, kept across launches
+	epRange   int         // which block of 50 episodes the list shows
 	// epRevealed is the episode the grid last scrolled into view, so
 	// the current episode is visible when the panel opens or the
 	// episode changes, without fighting the user's own scrolling
@@ -292,6 +293,7 @@ func newApp() *app {
 		epInfos:        map[string]*loaded[hongguo.EpisodeInfo]{},
 		autoNext:       st.AutoNext,
 		holdLock:       st.HoldLock,
+		prefs:          st.playerPrefs,
 		panelFull:      st.PanelFullScreen,
 		searchSource:   st.SearchSource,
 		protocolStatus: hongguo.CurrentProtocolStatus(),
@@ -585,14 +587,12 @@ func (a *app) episodes(s hongguo.Series, done func(*hongguo.Detail, error)) {
 	}()
 }
 
-// mediaKey is the key of vid's media at the quality chosen: the highest
-// there is when that is no higher than the choice.
+// mediaKey is the key of vid's media at the quality chosen. An explicit
+// choice keeps its own key even at the top tier: the automatic entry
+// (vid alone) can hold a lower rendition than the menu's top tier, and
+// collapsing the choice onto it made the top tier unselectable.
 func (a *app) mediaKey(vid string) string {
-	px := a.quality
-	if q := a.lib.knownQualities(vid); len(q) > 0 && px >= q[0].Pixels {
-		px = 0
-	}
-	return mediaKey(vid, px)
+	return mediaKey(vid, a.quality)
 }
 
 func (a *app) play(index int) { a.playAt(index, -1) }
@@ -706,6 +706,19 @@ func (a *app) setQuality(vid string, px int, pos float64) {
 		if a.isCurrent(vid) && a.mediaKey(vid) != a.server.currentKey() {
 			a.playAt(a.current, pos)
 		}
+	})
+}
+
+// setPlayerPrefs keeps the choices the user made in the player —
+// volume, speed, danmaku — so the next launch starts where they
+// left it instead of back at the defaults.
+func (a *app) setPlayerPrefs(p playerPrefs) {
+	if a.win == nil {
+		return
+	}
+	a.win.Update(func() {
+		a.prefs = normalizePlayerPrefs(p)
+		a.syncSettings()
 	})
 }
 
@@ -1079,12 +1092,13 @@ func main() {
 	})
 	a = newApp()
 	go a.diagSnapshotLoop()
-	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, compact: a.compact, clear: a.clear, drawer: a.openDrawerTab, chrome: a.chrome})
+	srv, err := startMediaServer(a.lib, playerEvents{step: a.step, retry: a.retry, meta: a.meta, progress: a.progress, fullScreen: a.fullScreen, quality: a.setQuality, prefs: a.setPlayerPrefs, compact: a.compact, clear: a.clear, drawer: a.openDrawerTab, chrome: a.chrome})
 	if err != nil {
 		log.Fatal(err)
 	}
 	a.server = srv
 	srv.hostFS.Store(a.hostFullScreen())
+	srv.setPlayerPrefs(a.prefs)
 	a.useUpdates()
 	// The app uses a fixed dark streaming UI; lock the native appearance to dark
 	// so Windows title bars/borders, menus, and embedded web views match it even

@@ -19,13 +19,12 @@ export default defineConfig({
   updates: {
     publicKey: "B3wbK9niUmUdj0HIPXr06RouYQrOBNbArddVFM3FNcY=",
     github: "mingforge/ZeroPlayer",
-    // Only the immediately previous version gets a delta. Old releases are
-    // deleted after each release (only the latest + protocol-latest are
-    // kept; see docs/RELEASING.md), so a deeper delta chain would make
-    // the build try to download tarballs that no longer exist. Clients
-    // older than the previous version fall back to the full archive in
-    // the latest release, which needs no old release at all.
-    deltas: 1,
+    // The three previous versions get deltas. The five most recent
+    // version releases are kept (plus protocol-latest; see
+    // docs/RELEASING.md), so every delta base is still on GitHub when a
+    // new release builds. Clients older than that fall back to the full
+    // archive in the latest release, which needs no old release at all.
+    deltas: 3,
   },
   // macOS: the Icon Composer document (open it in Icon Composer to edit),
   // compiled with Xcode 26+; without it the build falls back to icon.png.

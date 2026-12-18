@@ -60,6 +60,9 @@ type playerEvents struct {
 	// quality chooses the resolution to play, px the shorter side, while
 	// vid plays at pos.
 	quality func(vid string, px int, pos float64)
+	// prefs are the choices the user made in the player: volume,
+	// speed, danmaku.
+	prefs func(p playerPrefs)
 	// compact asks for compact (standalone-player) mode: "on", "off" or
 	// "toggle".
 	compact func(to string)
@@ -92,6 +95,9 @@ type mediaServer struct {
 
 	mu      sync.Mutex
 	current episodeInfo
+	// prefs are the user's player choices, restored into the page as
+	// it loads and kept current by POST /prefs.
+	prefs   playerPrefs
 	danmaku map[string]*danmakuEntry // by vid
 }
 
@@ -161,7 +167,7 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &mediaServer{base: "http://" + ln.Addr().String(), lib: lib, events: events}
+	s := &mediaServer{base: "http://" + ln.Addr().String(), lib: lib, events: events, prefs: defaultPlayerPrefs()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /player", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -170,7 +176,11 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 		if os.Getenv("ZEROPLAYER_MUTED") != "" {
 			muted = "true" // for automated runs
 		}
+		s.mu.Lock()
+		prefs, _ := json.Marshal(s.prefs)
+		s.mu.Unlock()
 		_, _ = strings.NewReplacer("{{MUTED}}", muted,
+			"{{PREFS}}", string(prefs),
 			"{{HOST_FS}}", strconv.FormatBool(s.hostFS.Load()),
 			"{{CUSTOM}}", strconv.FormatBool(customControls()),
 			"{{DIAG}}", strconv.FormatBool(diagEnabled())).WriteString(w, playerHTML)
@@ -227,6 +237,38 @@ func startMediaServer(lib *library, events playerEvents) (*mediaServer, error) {
 		pos, err2 := strconv.ParseFloat(q.Get("t"), 64)
 		if vid := q.Get("v"); vidPattern.MatchString(vid) && err1 == nil && px >= 0 && px < 100000 && err2 == nil && pos >= 0 {
 			s.events.quality(vid, px, pos)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /prefs", func(w http.ResponseWriter, r *http.Request) {
+		// All or nothing: a report with any value outside the choices
+		// the player offers is ignored whole, so a bad report cannot
+		// half-update the user's preferences.
+		q := r.URL.Query()
+		num := func(k string) (float64, bool) {
+			v, err := strconv.ParseFloat(q.Get(k), 64)
+			return v, err == nil
+		}
+		volume, ok1 := num("volume")
+		speed, ok2 := num("speed")
+		size, ok3 := num("danmakuSize")
+		opacity, ok4 := num("danmakuOpacity")
+		if ok1 && ok2 && ok3 && ok4 {
+			p := playerPrefs{
+				Volume:         volume,
+				Muted:          q.Get("muted") == "1",
+				Speed:          speed,
+				Danmaku:        q.Get("danmaku") == "1",
+				DanmakuSize:    size,
+				DanmakuColor:   q.Get("danmakuColor"),
+				DanmakuOpacity: opacity,
+			}
+			if normalizePlayerPrefs(p) == p {
+				s.setPlayerPrefs(p)
+				if s.events.prefs != nil {
+					s.events.prefs(p)
+				}
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -329,6 +371,14 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 func (s *mediaServer) playerURL() string { return s.base + "/player" }
 
+// setPlayerPrefs records the user's player choices for the next
+// page load.
+func (s *mediaServer) setPlayerPrefs(p playerPrefs) {
+	s.mu.Lock()
+	s.prefs = normalizePlayerPrefs(p)
+	s.mu.Unlock()
+}
+
 // setCurrent records the episode the page should show, which it reads as
 // it loads; the app also tells a loaded page at once.
 func (s *mediaServer) setCurrent(info episodeInfo) {
@@ -337,8 +387,8 @@ func (s *mediaServer) setCurrent(info episodeInfo) {
 	s.mu.Unlock()
 }
 
-// setPrefs changes the settings the page reads with the episode.
-func (s *mediaServer) setPrefs(holdLock, autoNext bool) {
+// setEpisodePrefs changes the settings the page reads with the episode.
+func (s *mediaServer) setEpisodePrefs(holdLock, autoNext bool) {
 	s.mu.Lock()
 	s.current.HoldLock, s.current.AutoNext = holdLock, autoNext
 	s.mu.Unlock()
@@ -727,6 +777,33 @@ function setOverlay(el, colorDesc) {
   dlog('overlay', 'el=' + el.id + ' colorDesc=' + !!colorDesc + ' nooverlay=' + el.classList.contains('nooverlay'));
 }
 const MUTED = {{MUTED}}, CUSTOM = {{CUSTOM}}, DIAG = {{DIAG}};
+// The choices the user left last launch — volume, speed, danmaku —
+// restored natively: this page's origin carries a random port, so
+// localStorage does not survive a restart, and nothing here uses it.
+// savePrefs reports only the user's own changes, never the player's
+// internal ones (the old episode falling silent on a manual switch,
+// the held key's 2x).
+const PREFS = {{PREFS}};
+let speedPref = PREFS.speed;
+let prefsTimer = 0;
+function savePrefs() {
+  if (MUTED) return;
+  // The volume slider reports every step of a drag; one save after
+  // it settles.
+  clearTimeout(prefsTimer);
+  prefsTimer = setTimeout(flushPrefs, 250);
+}
+function flushPrefs() {
+  clearTimeout(prefsTimer); prefsTimer = 0;
+  if (MUTED) return;
+  const q = new URLSearchParams({
+    volume: v.volume, muted: v.muted ? 1 : 0, speed: speedPref,
+    danmaku: dm.on ? 1 : 0, danmakuSize: dmStyle.size,
+    danmakuColor: dmStyle.color, danmakuOpacity: dmStyle.op,
+  });
+  fetch('/prefs?' + q, {method: 'POST', keepalive: true}).catch(() => {});
+}
+addEventListener('beforeunload', () => { if (prefsTimer) flushPrefs(); });
 let HOST_FS = {{HOST_FS}}; // the app puts the player in full screen, with its panel
 let cur = null, token = 0, sent = false;
 let compactKey = () => {}; // the compact-mode button, once the controls exist
@@ -817,7 +894,7 @@ function diagSnap() {
 }
 setInterval(diagSnap, 1000);
 document.addEventListener('keydown', e => {
-  if (e.code === 'Backquote') { diag.hud = !diag.hud; store.set('diagHud', diag.hud); $('diag').classList.toggle('off', !diag.hud); dlog('hud', 'on=' + diag.hud); }
+  if (e.code === 'Backquote') { diag.hud = !diag.hud; $('diag').classList.toggle('off', !diag.hud); dlog('hud', 'on=' + diag.hud); }
 }, true);
 dlog('page-load', 'stage=' + innerWidth + 'x' + innerHeight + ' dpr=' + devicePixelRatio + ' ua=' + navigator.userAgent);
 // setActive shows or hides the controls, and tells the app, so the
@@ -845,11 +922,6 @@ function setActive(on) {
 }
 const show = (id, on) => { $(id).hidden = !on; };
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1400); }
-const store = {
-  get(k, d) { try { const x = localStorage.getItem('zeroplayer.' + k); return x === null ? d : JSON.parse(x); } catch (_) { return d; } },
-  set(k, x) { try { localStorage.setItem('zeroplayer.' + k, JSON.stringify(x)); } catch (_) {} },
-};
-
 // --- episodes ---
 const hasPrev = () => cur && cur.ep > 1;
 const hasNext = () => cur && (!cur.total || cur.ep < cur.total || cur.hasNextSeason);
@@ -981,7 +1053,7 @@ function takeSpare(info, ending) {
   dlog('takeSpare', 'ep=' + info.ep + ' ending=' + !!ending);
   const old = v, next = spare.el;
   next.muted = old.muted; next.volume = old.volume;
-  next.playbackRate = hold.on ? HOLD_RATE : store.get('speed', 1);
+  next.playbackRate = hold.on ? HOLD_RATE : speedPref;
   if (!CUSTOM) { old.controls = false; next.controls = true; }
   if (!ending) old.volume = 0;
   v = next; spare.el = old; spare.info = null;
@@ -1108,7 +1180,7 @@ document.addEventListener('webkitfullscreenchange', fsChanged);
 // can be caught up; with no lane free it is left out. They move with the
 // video: paused, at its speed, and from where it seeks to.
 const DM_SECONDS = 8; // of video, to cross the picture
-const dm = { vid: '', items: [], next: 0, lastTime: 0, on: store.get('danmaku', true), token: 0, live: new Set(), lanes: [], recent: new Map() };
+const dm = { vid: '', items: [], next: 0, lastTime: 0, on: PREFS.danmaku, token: 0, live: new Set(), lanes: [], recent: new Map() };
 const dmLayer = $('dm');
 // Danmaku style the user chose: size scale, colour, opacity. The
 // defaults are the look danmaku always had — stage-scaled size, the
@@ -1119,9 +1191,9 @@ const DM_COLORS = [['原色', ''], ['白', '#ffffff'], ['黄', '#ffe14d'], ['粉
 const DM_OPS = [0.5, 0.7, 0.85, 1];
 const dmPick = (list, v, d) => list.some(x => (Array.isArray(x) ? x[1] : x) === v) ? v : d;
 const dmStyle = {
-  size: dmPick(DM_SIZES, store.get('danmakuSize', 1), 1),
-  color: dmPick(DM_COLORS, store.get('danmakuColor', ''), ''),
-  op: dmPick(DM_OPS, store.get('danmakuOpacity', 1), 1),
+  size: dmPick(DM_SIZES, PREFS.danmakuSize, 1),
+  color: dmPick(DM_COLORS, PREFS.danmakuColor, ''),
+  op: dmPick(DM_OPS, PREFS.danmakuOpacity, 1),
 };
 const dmColor = orig => dmStyle.color || orig || '#fff';
 // dmApplyStyle restyles the danmaku already on screen, so a change
@@ -1268,7 +1340,7 @@ document.addEventListener('fullscreenchange', () => dlog('fullscreenchange', 'fs
 ['playing', 'waiting', 'stalled', 'canplay', 'seeking', 'seeked', 'pause', 'ended', 'error'].forEach(ev =>
   onV(ev, () => dlog('video', ev + ' t=' + v.currentTime.toFixed(1) + ' rs=' + v.readyState + ' size=' + v.videoWidth + 'x' + v.videoHeight)));
 function dmToggle() {
-  dm.on = !dm.on; store.set('danmaku', dm.on);
+  dm.on = !dm.on; savePrefs();
   dlog('dmToggle', 'on=' + dm.on + ' items=' + dm.items.length);
   document.body.classList.toggle('nodm', !dm.on);
   if (!dm.on) dmClear(); else dmSeek();
@@ -1297,13 +1369,13 @@ function paintDmMenu() {
     b.append(label); b.onclick = fn; return b;
   };
   section('字号', DM_SIZES.map(([label, val]) => chip(label, dmStyle.size === val, () => {
-    dmStyle.size = val; store.set('danmakuSize', val); dmApplyStyle(); paintDmMenu();
+    dmStyle.size = val; savePrefs(); dmApplyStyle(); paintDmMenu();
   })));
   section('颜色', DM_COLORS.map(([label, val]) => chip(label, dmStyle.color === val, () => {
-    dmStyle.color = val; store.set('danmakuColor', val); dmApplyStyle(); paintDmMenu();
+    dmStyle.color = val; savePrefs(); dmApplyStyle(); paintDmMenu();
   }, val || 'linear-gradient(135deg,#fff 50%,#ffe14d 50%)')));
   section('不透明度', DM_OPS.map(val => chip(Math.round(val * 100) + '%', dmStyle.op === val, () => {
-    dmStyle.op = val; store.set('danmakuOpacity', val); dmApplyStyle(); paintDmMenu();
+    dmStyle.op = val; savePrefs(); dmApplyStyle(); paintDmMenu();
   })));
 }
 $('dmb').onclick = e => {
@@ -1351,10 +1423,17 @@ $('ftitle').addEventListener('mouseleave', () => { overBar = false; wake(); });
 
 // --- playback ---
 onV('play', () => { show('ended', false); if (!advancing) wake(); });
-onV('volumechange', () => { if (!MUTED) { store.set('volume', v.volume); store.set('muted', v.muted); } });
-onV('ratechange', () => { if (v.readyState && !hold.on) store.set('speed', v.playbackRate); });
+// No volumechange saving: it would also catch the player's internal
+// volume changes. The user's own controls call savePrefs instead. A
+// ratechange to a menu speed that is not the saved one is the user's
+// too — the native controls offer it where they show.
+onV('ratechange', () => {
+  if (v.readyState && !hold.on && SPEEDS.includes(v.playbackRate) && v.playbackRate !== speedPref) {
+    speedPref = v.playbackRate; savePrefs();
+  }
+});
 onV('loadedmetadata', () => {
-  v.playbackRate = hold.on ? HOLD_RATE : store.get('speed', 1);
+  v.playbackRate = hold.on ? HOLD_RATE : speedPref;
   if (switching) { v.currentTime = Math.min(switching.t, Math.max(0, v.duration - 1)); toast('已切换至 ' + switching.label); switching = null; }
   else if (cur && cur.start > 3 && cur.start < v.duration - 5) { v.currentTime = cur.start; toast('从 ' + clock(cur.start) + ' 继续播放'); }
   dmSeek();
@@ -1437,12 +1516,13 @@ function seek(d) {
 }
 function volume(d) {
   v.muted = false; v.volume = Math.max(0, Math.min(1, Math.round((v.volume + d) * 10) / 10));
+  savePrefs();
   toast('音量 ' + Math.round(v.volume * 100) + '%');
 }
 function speed(d) {
   let i = SPEEDS.findIndex(x => x >= v.playbackRate - 0.01); if (i < 0) i = 1;
   i = Math.max(0, Math.min(SPEEDS.length - 1, i + d));
-  v.playbackRate = SPEEDS[i]; store.set('speed', v.playbackRate);
+  v.playbackRate = SPEEDS[i]; speedPref = v.playbackRate; savePrefs();
   toast(v.playbackRate + 'x 倍速');
 }
 function key(k, shift) {
@@ -1453,10 +1533,10 @@ function key(k, shift) {
   else if (k === 'ArrowRight') seek(5);
   else if (k === 'ArrowUp') volume(0.1);
   else if (k === 'ArrowDown') volume(-0.1);
-  else if (k === 'm' || k === 'M') { v.muted = !v.muted; toast(v.muted ? '已静音' : '取消静音'); }
+  else if (k === 'm' || k === 'M') { v.muted = !v.muted; savePrefs(); toast(v.muted ? '已静音' : '取消静音'); }
   else if (k === '[' || k === '-') speed(-1);
   else if (k === ']' || k === '=') speed(1);
-  else if (k === '\\') { v.playbackRate = 1; store.set('speed', 1); toast('1x 倍速'); }
+  else if (k === '\\') { v.playbackRate = 1; speedPref = 1; savePrefs(); toast('1x 倍速'); }
   else if (k === 'f' || k === 'F') toggleFS();
   else if (k === 'p' || k === 'P') compactKey();
   else if (k === 'd' || k === 'D') dmToggle();
@@ -1510,14 +1590,14 @@ function holdEnd(force) {
   if (hold.locked && !force) return;
   const wasLocked = hold.locked;
   holdReset();
-  v.playbackRate = store.get('speed', hold.rate);
+  v.playbackRate = speedPref;
   if (hold.paused && !wasLocked) v.pause();
 }
 // A speed chosen meanwhile, as from the menu, ends it where it is.
 onV('ratechange', () => {
   if (!hold.on || !v.readyState || v.playbackRate === HOLD_RATE) return; // a new episode's load resets it
   holdReset();
-  store.set('speed', v.playbackRate);
+  if (SPEEDS.includes(v.playbackRate)) { speedPref = v.playbackRate; savePrefs(); }
 });
 // unlock takes the key that ends a lock, so that it does nothing else.
 function unlock() {
@@ -1665,12 +1745,12 @@ function setupControls() {
   const toggleCompact = () => { if (cur && v.getAttribute('src')) post('/compact?to=toggle'); };
   $('compact').onclick = toggleCompact;
   compactKey = toggleCompact;
-  $('mute').onclick = () => { if (v.muted || v.volume === 0) { v.muted = false; if (!v.volume) v.volume = 0.5; } else v.muted = true; };
+  $('mute').onclick = () => { if (v.muted || v.volume === 0) { v.muted = false; if (!v.volume) v.volume = 0.5; } else v.muted = true; savePrefs(); };
   const menu = $('spdmenu');
   for (const r of SPEEDS.slice().reverse()) {
     const b = document.createElement('button');
     b.dataset.r = r; b.textContent = r + 'x';
-    b.onclick = () => { v.playbackRate = r; store.set('speed', r); menu.classList.remove('open'); toast(r + 'x 倍速'); };
+    b.onclick = () => { v.playbackRate = r; speedPref = r; savePrefs(); menu.classList.remove('open'); toast(r + 'x 倍速'); };
     menu.appendChild(b);
   }
   $('spd').onclick = e => { e.stopPropagation(); $('qmenu').classList.remove('open'); $('dmmenu').classList.remove('open'); menu.classList.toggle('open'); paintSpeed(); };
@@ -1685,7 +1765,7 @@ function setupControls() {
   slider($('prog'), f => { if (v.duration) { scrub = f * v.duration; paintTime(); } },
     f => { if (v.duration) v.currentTime = Math.min(v.duration - 0.1, f * v.duration); scrub = -1; paintTime(); },
     f => hms(f * (v.duration || 0)));
-  slider($('volbar'), f => { v.muted = false; v.volume = Math.round(f * 100) / 100; });
+  slider($('volbar'), f => { v.muted = false; v.volume = Math.round(f * 100) / 100; savePrefs(); });
   // A click on the picture plays or pauses; a double click is full screen.
   // While 清屏 is on, the click only leaves it — the picture stays as is.
   onV('click', () => { if (document.body.classList.contains('clear')) { exitClear(); return; } togglePlay(); });
@@ -1727,16 +1807,20 @@ function paintQMenu() {
   quals.forEach((o, i) => {
     const b = document.createElement('button');
     const q = qpx(o), br = qbr(o);
-    const top = i === 0; // the highest tier; choosing it is automatic (q=0)
+    const top = i === 0; // the highest tier
     b.innerHTML = '<span class="lab">' + qlabel(q) + (q >= 1080 ? ' 超清' : q >= 720 ? ' 高清' : ' 标清') + '</span>'
       + (br ? '<span class="br">' + fmtBr(br) + '</span>' : '');
     b.classList.toggle('on', px ? q === px : (qAuto && top));
     b.onclick = () => {
       m.classList.remove('open');
-      if (!cur || (top ? qAuto : (!qAuto && q === px))) return;
-      qAuto = top;
+      // Choosing a tier is explicit, the top one included: automatic
+      // playback can land below the top tier (a stale cache entry, a
+      // rendition the API withheld that round), and treating the top
+      // entry as "already automatic" made it unclickable exactly then.
+      if (!cur || (q === px && (top || !qAuto))) return;
+      qAuto = false;
       switching = {t: v.currentTime, label: qlabel(q)};
-      post('/quality?v=' + cur.vid + '&q=' + (top ? 0 : q) + '&t=' + v.currentTime.toFixed(1));
+      post('/quality?v=' + cur.vid + '&q=' + q + '&t=' + v.currentTime.toFixed(1));
       paintQuality();
     };
     m.appendChild(b);
@@ -1751,7 +1835,7 @@ async function openQMenu() {
     if (cur && cur.vid === vid && Array.isArray(q)) { quals = q; if ($('qmenu').classList.contains('open')) paintQMenu(); }
   } catch (_) {}
 }
-v.volume = store.get('volume', 1); v.muted = MUTED || store.get('muted', false);
+for (const el of [$('v'), $('v2')]) { el.volume = Math.max(0, Math.min(1, PREFS.volume)); el.muted = MUTED || PREFS.muted; }
 if (CUSTOM) setupControls();
 refreshNav();
 fetch('/current').then(r => r.json()).then(info => {

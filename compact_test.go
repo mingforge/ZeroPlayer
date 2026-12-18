@@ -111,6 +111,10 @@ func TestPlayerPageBarLayout(t *testing.T) {
 		// tier that plays, with its bitrate — never 智能.
 		`qAuto = !info.quality`, `$('q').innerHTML = px ? qlabel(px)`,
 		`qlabel(q) + (q >= 1080 ? ' 超清'`, `fmtBr(br)`, `' kbps'`,
+		// Choosing the top tier is explicit, never a no-op just because
+		// playback is automatic below it.
+		`if (!cur || (q === px && (top || !qAuto))) return;`,
+		`post('/quality?v=' + cur.vid + '&q=' + q +`,
 		// Narrow stage: items drop off in priority order; play, time,
 		// volume and full screen are never hidden.
 		`@media (max-width:760px){ #prevbtn,#nextbtn{display:none} }`,
@@ -429,7 +433,8 @@ func TestPlayerPageBottomWake(t *testing.T) {
 }
 
 // The 弹 button opens the danmaku menu: on/off, size, colour and
-// opacity, persisted in the page store and applied to the danmaku
+// opacity, persisted natively with the other player preferences
+// and applied to the danmaku
 // already on screen. Defaults are the look danmaku always had.
 func TestPlayerPageDanmakuSettings(t *testing.T) {
 	for _, want := range []string{
@@ -437,8 +442,8 @@ func TestPlayerPageDanmakuSettings(t *testing.T) {
 		`const DM_SIZES = [['小', 0.8], ['中', 1], ['大', 1.25], ['特大', 1.5]];`,
 		`['原色', '']`, `['黄', '#ffe14d']`, `['粉', '#ffb3d9']`, `['青', '#7fe7dc']`, `['绿', '#9fe870']`,
 		`const DM_OPS = [0.5, 0.7, 0.85, 1];`,
-		`store.get('danmakuSize', 1)`, `store.get('danmakuColor', '')`, `store.get('danmakuOpacity', 1)`,
-		`store.set('danmakuSize', val)`, `store.set('danmakuColor', val)`, `store.set('danmakuOpacity', val)`,
+		`dmPick(DM_SIZES, PREFS.danmakuSize, 1)`, `dmPick(DM_COLORS, PREFS.danmakuColor, '')`, `dmPick(DM_OPS, PREFS.danmakuOpacity, 1)`,
+		`dmStyle.size = val; savePrefs();`, `dmStyle.color = val; savePrefs();`, `dmStyle.op = val; savePrefs();`,
 		`opacity:var(--dm-op,.92)`, `0.92 * dmStyle.op`,
 		`Math.min(26, h / 26)) * dmStyle.size`,
 		`el.dataset.c = item.color || ''; el.style.color = dmColor(item.color);`,

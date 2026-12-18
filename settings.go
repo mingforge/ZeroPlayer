@@ -73,10 +73,67 @@ type settings struct {
 	// (signed app search) or searchSourceSite (official site via the
 	// hidden WebView2). The other one is the fallback when the first fails.
 	SearchSource int `json:"searchSource,omitempty"`
+	// The player page's own preferences, kept natively with the rest:
+	// the page is served from a random loopback port, so its origin —
+	// and with it localStorage — changes every launch.
+	playerPrefs
+}
+
+// playerPrefs are the choices the user makes inside the player page:
+// volume and mute, playback speed, and danmaku on/off with its size,
+// colour and opacity. The page reports them to the app, which keeps
+// them in settings.json and hands them back as the page loads.
+type playerPrefs struct {
+	Volume         float64 `json:"volume"`
+	Muted          bool    `json:"muted,omitempty"`
+	Speed          float64 `json:"speed"`
+	Danmaku        bool    `json:"danmaku"`
+	DanmakuSize    float64 `json:"danmakuSize"`
+	DanmakuColor   string  `json:"danmakuColor,omitempty"`
+	DanmakuOpacity float64 `json:"danmakuOpacity"`
+}
+
+func defaultPlayerPrefs() playerPrefs {
+	return playerPrefs{Volume: 1, Speed: 1, Danmaku: true, DanmakuSize: 1, DanmakuOpacity: 1}
+}
+
+// normalizePlayerPrefs replaces anything outside the choices the
+// player offers with the default for that preference, so a hand-edited
+// or stale settings file cannot put the player in a state its own
+// menus cannot show.
+func normalizePlayerPrefs(p playerPrefs) playerPrefs {
+	d := defaultPlayerPrefs()
+	if p.Volume < 0 || p.Volume > 1 {
+		p.Volume = d.Volume
+	}
+	if !oneOf(p.Speed, 0.75, 1, 1.25, 1.5, 2, 3) {
+		p.Speed = d.Speed
+	}
+	if !oneOf(p.DanmakuSize, 0.8, 1, 1.25, 1.5) {
+		p.DanmakuSize = d.DanmakuSize
+	}
+	switch p.DanmakuColor {
+	case "", "#ffffff", "#ffe14d", "#ffb3d9", "#7fe7dc", "#9fe870":
+	default:
+		p.DanmakuColor = d.DanmakuColor
+	}
+	if !oneOf(p.DanmakuOpacity, 0.5, 0.7, 0.85, 1) {
+		p.DanmakuOpacity = d.DanmakuOpacity
+	}
+	return p
+}
+
+func oneOf(v float64, choices ...float64) bool {
+	for _, c := range choices {
+		if v == c {
+			return true
+		}
+	}
+	return false
 }
 
 func defaultSettings() settings {
-	return settings{AutoNext: true, VideoCache: defaultVideoCache, CacheMaxAgeDays: cacheMaxAgeOptions[defaultCacheMaxAge]}
+	return settings{AutoNext: true, VideoCache: defaultVideoCache, CacheMaxAgeDays: cacheMaxAgeOptions[defaultCacheMaxAge], playerPrefs: defaultPlayerPrefs()}
 }
 
 // configOverride, when set, is where settings and history are kept
@@ -102,6 +159,7 @@ func loadSettings() settings {
 	if s.SearchSource < searchSourceApp || s.SearchSource > searchSourceSite {
 		s.SearchSource = searchSourceApp
 	}
+	s.playerPrefs = normalizePlayerPrefs(s.playerPrefs)
 	return s
 }
 
@@ -133,12 +191,13 @@ func (a *app) syncSettings() {
 		CacheMaxAgeDays:       cacheMaxAgeOptions[a.cacheMaxAge],
 		HEVCInstallerPrompted: a.hevcPrompted,
 		SearchSource:          a.searchSource,
+		playerPrefs:           a.prefs,
 	}
 	if cur == a.saved {
 		return
 	}
 	if cur.HoldLock != a.saved.HoldLock || cur.AutoNext != a.saved.AutoNext {
-		a.server.setPrefs(cur.HoldLock, cur.AutoNext)
+		a.server.setEpisodePrefs(cur.HoldLock, cur.AutoNext)
 		a.tellPlayer("zeroplayer.holdLock", cur.HoldLock)
 		a.tellPlayer("zeroplayer.autoNext", cur.AutoNext)
 	}
