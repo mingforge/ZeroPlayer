@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"zeroplayer/internal/hongguo"
 )
 
 // TestValidCacheDir: only an absolute path counts as a cache folder.
@@ -94,7 +96,7 @@ func TestPruneToCounts(t *testing.T) {
 	writeCacheFile(t, dir, "old.mp4", 100, now.Add(-48*time.Hour))
 	writeCacheFile(t, dir, "mid.mp4", 100, now.Add(-24*time.Hour))
 	writeCacheFile(t, dir, "new.mp4", 100, now)
-	l := &library{dir: dir, jobs: map[string]*job{}, quals: map[string][]int{}}
+	l := &library{dir: dir, jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 	removed, freed := l.pruneTo(150)
 	if removed != 2 || freed != 200 {
 		t.Errorf("pruneTo(150): removed %d freed %d, want 2 and 200", removed, freed)
@@ -116,7 +118,7 @@ func TestPruneAged(t *testing.T) {
 	now := time.Now()
 	writeCacheFile(t, dir, "stale.mp4", 100, now.Add(-40*24*time.Hour))
 	writeCacheFile(t, dir, "fresh.mp4", 100, now.Add(-2*24*time.Hour))
-	l := &library{dir: dir, jobs: map[string]*job{}, quals: map[string][]int{}}
+	l := &library{dir: dir, jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 	removed, freed := l.pruneAged(30 * 24 * time.Hour)
 	if removed != 1 || freed != 100 {
 		t.Errorf("pruneAged(30d): removed %d freed %d, want 1 and 100", removed, freed)
@@ -134,7 +136,7 @@ func TestPruneAgedKeepsPlaying(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 	writeCacheFile(t, dir, "playing.mp4", 100, now.Add(-40*24*time.Hour))
-	l := &library{dir: dir, jobs: map[string]*job{}, quals: map[string][]int{}}
+	l := &library{dir: dir, jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 	l.setPlaying("playing")
 	removed, _ := l.pruneAged(30 * 24 * time.Hour)
 	if removed != 0 {

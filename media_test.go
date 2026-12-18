@@ -265,7 +265,7 @@ func TestLibraryRefreshesRejectedMediaOnce(t *testing.T) {
 				}
 				return &hongguo.PlayInfo{VID: vid, URL: srv.URL + path, Quality: "720P", Width: 1280, Height: 720, Qualities: []int{1080, 720}}, nil
 			}
-			l := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]int{}}
+			l := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 			l.limit.Store(1 << 20)
 			j := l.ensure("123_720")
 			select {

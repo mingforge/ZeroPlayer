@@ -16,7 +16,7 @@ import (
 func TestCompactEndpoint(t *testing.T) {
 	var got string
 	var called bool
-	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]int{}}
+	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 	srv, err := startMediaServer(lib, playerEvents{compact: func(to string) { called = true; got = to }})
 	if err != nil {
 		t.Fatal(err)
@@ -106,9 +106,10 @@ func TestPlayerPageBarLayout(t *testing.T) {
 		// while the 选集 chip stays and toggles the compact panel.
 		`const mb = $('cmbtn'); if (mb) mb.hidden = !!on;`,
 		`clear: on => setClearUI(on)`,
-		// The quality button shows the definition that plays, never
-		// 智能 — automatic mode is only the menu's first entry.
+		// The quality button and the menu's first entry show the actual
+		// tier that plays, with its bitrate — never 智能.
 		`qAuto = !info.quality`, `$('q').innerHTML = px ? qlabel(px)`,
+		`qlabel(q) + (q >= 1080 ? ' 超清'`, `fmtBr(br)`, `' kbps'`,
 		// Narrow stage: items drop off in priority order; play, time,
 		// volume and full screen are never hidden.
 		`@media (max-width:760px){ #prevbtn,#nextbtn{display:none} }`,
@@ -120,9 +121,9 @@ func TestPlayerPageBarLayout(t *testing.T) {
 		}
 	}
 	for _, gone := range []string{
-		`$('nextbtn').hidden = !hasNext() || !isCompact`,    // next no longer compact-only
-		`@media (max-width:420px){ .time{display:none} }`,   // time always stays now
-		`if (qAuto) { $('q').textContent = '智能'; return; }`, // the button never shows 智能 anymore
+		`$('nextbtn').hidden = !hasNext() || !isCompact`,  // next no longer compact-only
+		`@media (max-width:420px){ .time{display:none} }`, // time always stays now
+		`'智能'`, // no generic 智能 label anywhere in the quality UI
 	} {
 		if strings.Contains(playerHTML, gone) {
 			t.Errorf("player page still has %q", gone)
@@ -136,7 +137,7 @@ func TestClearAndDrawerEndpoints(t *testing.T) {
 	var clearCalled, drawerCalled bool
 	var chromeGot bool
 	var chromeCalled bool
-	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]int{}}
+	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 	srv, err := startMediaServer(lib, playerEvents{
 		clear:  func(to string) { clearCalled = true; clearGot = to },
 		drawer: func(tab string) { drawerCalled = true; drawerGot = tab },
@@ -348,7 +349,7 @@ func TestStepEndpoint(t *testing.T) {
 	var gotDelta int
 	var gotEnded bool
 	var called bool
-	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]int{}}
+	lib := &library{dir: t.TempDir(), jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 	srv, err := startMediaServer(lib, playerEvents{step: func(vid string, delta int, ended bool) { called = true; gotVid, gotDelta, gotEnded = vid, delta, ended }})
 	if err != nil {
 		t.Fatal(err)

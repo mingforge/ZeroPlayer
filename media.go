@@ -27,8 +27,9 @@ type library struct {
 	// last use: ensure touches it when it is played again.
 	maxAgeDays atomic.Int64
 	keep       atomic.Value // string: the key of the episode playing, which stays
-	// quals are the resolutions each episode has, by vid, once resolved.
-	quals map[string][]int
+	// quals are the quality options (resolution + bitrate) each
+	// episode has, by vid, once resolved.
+	quals map[string][]hongguo.QualityOption
 }
 
 // Episodes are kept by key: the vid for the highest resolution, or
@@ -116,7 +117,7 @@ func (j *job) Finished() bool {
 var resolvePlay = hongguo.ResolvePlay
 
 func newLibrary() *library {
-	l := &library{dir: filepath.Join(cacheBaseDir(), "media"), jobs: map[string]*job{}, quals: map[string][]int{}}
+	l := &library{dir: filepath.Join(cacheBaseDir(), "media"), jobs: map[string]*job{}, quals: map[string][]hongguo.QualityOption{}}
 	l.limit.Store(videoCacheSizes[defaultVideoCache])
 	l.maxAgeDays.Store(int64(cacheMaxAgeOptions[defaultCacheMaxAge]))
 	_ = os.MkdirAll(l.dir, 0o755)
@@ -200,7 +201,7 @@ func (l *library) ensure(key string) *job {
 			if err != nil {
 				break
 			}
-			l.setQualities(vid, info.Qualities)
+			l.setQualities(vid, info.QualityOptions)
 			j.quality.Store(info.Quality)
 			j.width.Store(int64(info.Width))
 			j.height.Store(int64(info.Height))
@@ -362,9 +363,9 @@ type episodeStatus struct {
 	Received int64  `json:"received"`
 	Total    int64  `json:"total"`
 	Quality  string `json:"quality"`
-	// Qualities are the resolutions the episode has, highest first, once
-	// known.
-	Qualities []int `json:"qualities,omitempty"`
+	// Qualities are the episode's quality options (resolution and the
+	// bitrate that plays at it), highest first, once known.
+	Qualities []hongguo.QualityOption `json:"qualities,omitempty"`
 	// Stream tells that the episode plays while it downloads.
 	Stream bool   `json:"stream,omitempty"`
 	Error  string `json:"error,omitempty"`
@@ -400,14 +401,14 @@ func (l *library) size(key string) (int, int) {
 	return int(j.width.Load()), int(j.height.Load())
 }
 
-// knownQualities returns the resolutions vid has, when known.
-func (l *library) knownQualities(vid string) []int {
+// knownQualities returns the quality options vid has, when known.
+func (l *library) knownQualities(vid string) []hongguo.QualityOption {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.quals[vid]
 }
 
-func (l *library) setQualities(vid string, q []int) {
+func (l *library) setQualities(vid string, q []hongguo.QualityOption) {
 	if len(q) == 0 {
 		return
 	}
@@ -416,9 +417,9 @@ func (l *library) setQualities(vid string, q []int) {
 	l.mu.Unlock()
 }
 
-// qualities returns the resolutions vid has, asking the API when no job
-// told them, as for an episode played from the disk.
-func (l *library) qualities(ctx context.Context, vid string) []int {
+// qualities returns the quality options vid has, asking the API when no
+// job told them, as for an episode played from the disk.
+func (l *library) qualities(ctx context.Context, vid string) []hongguo.QualityOption {
 	l.mu.Lock()
 	q, ok := l.quals[vid]
 	l.mu.Unlock()
@@ -429,6 +430,6 @@ func (l *library) qualities(ctx context.Context, vid string) []int {
 	if err != nil {
 		return nil
 	}
-	l.setQualities(vid, info.Qualities)
-	return info.Qualities
+	l.setQualities(vid, info.QualityOptions)
+	return info.QualityOptions
 }

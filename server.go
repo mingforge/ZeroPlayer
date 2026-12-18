@@ -41,8 +41,9 @@ type episodeInfo struct {
 	// next button and the end of the last episode then go on to it.
 	HasNextSeason bool `json:"hasNextSeason,omitempty"`
 	// Quality is the resolution cap the app plays at, px the shorter
-	// side; 0 is automatic — the quality menu's first entry, shown
-	// there as 智能， never the bar button's label.
+	// side; 0 is automatic (the highest there is). The bar button and
+	// the menu's first entry both show that actual tier, with its
+	// bitrate in the menu — never a generic 智能 label.
 	Quality int `json:"quality,omitempty"`
 }
 
@@ -574,6 +575,9 @@ body.nodm #dmb{opacity:.45}
 .menu button.on::before{content:"";position:absolute;left:10px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:#e50914}
 .menu button,.menu .hint{white-space:nowrap}
 .menu .lab{display:flex;align-items:center;gap:6px}
+#qmenu{min-width:176px}
+#qmenu button{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.menu .br{font-size:11px;font-weight:600;color:rgba(255,255,255,.55);font-variant-numeric:tabular-nums}
 .menu .hint{padding:4px 12px 6px;font-size:11px;font-weight:600;color:rgba(255,255,255,.5)}
 .wrap{position:relative}
 .fs-exit,body.full .fs-enter{display:none} body.full .fs-exit{display:block}
@@ -1424,15 +1428,21 @@ function setupControls() {
 
 // --- quality ---
 const qlabel = px => px + 'P';
+// quals entries are {px, bitrate, codec}: each resolution with the
+// bitrate of the rendition choosing it plays.
+const qpx = o => typeof o === 'number' ? o : o.px;
+const qbr = o => typeof o === 'number' ? 0 : (o.bitrate || 0);
+const fmtBr = br => br >= 1000000 ? (br / 1000000).toFixed(2).replace(/0$/, '') + ' Mbps' : Math.round(br / 1000) + ' kbps';
 // playingPx is the resolution that plays, the shorter side, as the API
 // counts it.
 const playingPx = () => v.videoWidth ? Math.min(v.videoWidth, v.videoHeight) : 0;
 function paintQuality() {
-  // The button shows the definition that plays, as the first build
-  // did — automatic mode is the quality menu's first entry, not the
-  // button's label.
+  // The button shows the definition that plays; the menu's first entry
+  // is that same actual tier (automatic = the highest), not a generic label.
   const px = playingPx();
   $('q').innerHTML = px ? qlabel(px) + (px >= 720 ? '<sup>HD</sup>' : '') : '清晰度';
+  const cur2 = quals.find(o => qpx(o) === px);
+  $('q').title = px && cur2 && qbr(cur2) ? '清晰度 · ' + qlabel(px) + ' · ' + fmtBr(qbr(cur2)) : '清晰度';
 }
 function paintQMenu() {
   const m = $('qmenu'), px = playingPx();
@@ -1441,17 +1451,19 @@ function paintQMenu() {
     const h = document.createElement('div'); h.className = 'hint'; h.textContent = '正在获取清晰度…'; m.appendChild(h);
     return;
   }
-  quals.forEach((q, i) => {
+  quals.forEach((o, i) => {
     const b = document.createElement('button');
-    const auto = i === 0; // the first entry is automatic, posted as q=0
-    b.innerHTML = '<span class="lab">' + (auto ? '智能' : qlabel(q)) + (auto ? '' : q >= 1080 ? ' 超清' : q >= 720 ? ' 高清' : ' 标清') + '</span>';
-    b.classList.toggle('on', auto ? qAuto : (!qAuto && q === px));
+    const q = qpx(o), br = qbr(o);
+    const top = i === 0; // the highest tier; choosing it is automatic (q=0)
+    b.innerHTML = '<span class="lab">' + qlabel(q) + (q >= 1080 ? ' 超清' : q >= 720 ? ' 高清' : ' 标清') + '</span>'
+      + (br ? '<span class="br">' + fmtBr(br) + '</span>' : '');
+    b.classList.toggle('on', px ? q === px : (qAuto && top));
     b.onclick = () => {
       m.classList.remove('open');
-      if (!cur || (q === px && auto === qAuto)) return;
-      qAuto = auto;
-      switching = {t: v.currentTime, label: auto ? '智能' : qlabel(q)};
-      post('/quality?v=' + cur.vid + '&q=' + (auto ? 0 : q) + '&t=' + v.currentTime.toFixed(1));
+      if (!cur || (top ? qAuto : (!qAuto && q === px))) return;
+      qAuto = top;
+      switching = {t: v.currentTime, label: qlabel(q)};
+      post('/quality?v=' + cur.vid + '&q=' + (top ? 0 : q) + '&t=' + v.currentTime.toFixed(1));
       paintQuality();
     };
     m.appendChild(b);

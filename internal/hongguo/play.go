@@ -815,6 +815,16 @@ func parseVideoModel(body []byte, vid string) (*videoInfo, error) {
 	return &model, nil
 }
 
+// QualityOption is one selectable resolution of an episode: the
+// rendition that plays when it is chosen (highest bitrate within the
+// preferred codec at that resolution), so the quality menu can show
+// the actual tier and its bitrate instead of a generic label.
+type QualityOption struct {
+	Pixels  int    `json:"px"`
+	Bitrate int    `json:"bitrate,omitempty"` // bit/s, 0 when unknown
+	Codec   string `json:"codec,omitempty"`
+}
+
 // PlayInfo is where an episode's media is and how to decrypt it.
 type PlayInfo struct {
 	VID string
@@ -830,9 +840,14 @@ type PlayInfo struct {
 	UserAgent  string
 	// Width and Height of the picture, when the API tells them.
 	Width, Height int
+	// Bitrate of the chosen rendition in bit/s, 0 when unknown.
+	Bitrate int
 	// Qualities are the episode's resolutions, as the shorter side in
 	// pixels, highest first.
 	Qualities []int
+	// QualityOptions are the same resolutions with the bitrate (and
+	// codec) of the rendition each one plays, highest first.
+	QualityOptions []QualityOption
 }
 
 // ResolvePlay asks the app API for an episode's media, of the highest
@@ -884,14 +899,7 @@ func resolvePlayOnce(ctx context.Context, vid string, maxPx int) (*PlayInfo, err
 		rows = info.rows()
 		ua = pb.VideoUA
 	}
-	type cand struct {
-		item   videoItem
-		codec  string
-		rank   int
-		pixels int
-		w, h   int
-	}
-	var cands []cand
+	var cands []playCandidate
 	for _, it := range rows {
 		codec, rank := compatibleVideoCodec(it)
 		if rank == 2 {
@@ -902,26 +910,15 @@ func resolvePlayOnce(ctx context.Context, vid string, maxPx int) (*PlayInfo, err
 		if px == 0 {
 			px, _ = strconv.Atoi(regexp.MustCompile(`\d+`).FindString(firstNonEmpty(it.QualityDesc, it.Definition, it.VideoMeta.Definition)))
 		}
-		cands = append(cands, cand{it, codec, rank, px, w, h})
+		cands = append(cands, playCandidate{it, codec, rank, px, w, h, it.bitrate()})
 	}
 	if len(cands) == 0 {
 		return nil, errors.New("本集暂未提供兼容的 H.264/HEVC 片源")
 	}
-	// Highest resolution first; H.264 before HEVC at the same resolution.
-	sort.SliceStable(cands, func(i, j int) bool {
-		if cands[i].pixels != cands[j].pixels {
-			return cands[i].pixels > cands[j].pixels
-		}
-		return cands[i].rank < cands[j].rank
-	})
-	var qualities []int
-	for _, c := range cands {
-		if c.pixels > 0 && (len(qualities) == 0 || qualities[len(qualities)-1] != c.pixels) {
-			qualities = append(qualities, c.pixels)
-		}
-	}
+	sortPlayCandidates(cands)
+	qualities, qualityOptions := qualityOptionsOf(cands)
 	if maxPx > 0 {
-		var fit []cand
+		var fit []playCandidate
 		for _, c := range cands {
 			if c.pixels <= maxPx {
 				fit = append(fit, c)
@@ -991,7 +988,7 @@ func resolvePlayOnce(ctx context.Context, vid string, maxPx int) (*PlayInfo, err
 		if c.pixels > 0 {
 			quality = strconv.Itoa(c.pixels) + "P"
 		}
-		return &PlayInfo{VID: vid, URL: urls[0], BackupURLs: urls[1:], AudioURL: audioURL, ContentKey: key, Codec: codec, Quality: quality, UserAgent: ua, Width: c.w, Height: c.h, Qualities: qualities}, nil
+		return &PlayInfo{VID: vid, URL: urls[0], BackupURLs: urls[1:], AudioURL: audioURL, ContentKey: key, Codec: codec, Quality: quality, UserAgent: ua, Width: c.w, Height: c.h, Bitrate: c.bitrate, Qualities: qualities, QualityOptions: qualityOptions}, nil
 	}
 	if lastErr == nil {
 		lastErr = errors.New("本集片源地址无法解析")
@@ -999,9 +996,57 @@ func resolvePlayOnce(ctx context.Context, vid string, maxPx int) (*PlayInfo, err
 	return nil, lastErr
 }
 
+// playCandidate is one compatible rendition of an episode.
+type playCandidate struct {
+	item    videoItem
+	codec   string
+	rank    int
+	pixels  int
+	w, h    int
+	bitrate int
+}
+
+// Highest resolution first; at the same resolution H.264 before HEVC
+// (settled codec preference), then the highest bitrate, so the default
+// pick is the best rendition of the top resolution rather than whichever
+// same-resolution row the API listed first. Rows without a bitrate keep
+// their upstream order (stable sort).
+func sortPlayCandidates(cands []playCandidate) {
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].pixels != cands[j].pixels {
+			return cands[i].pixels > cands[j].pixels
+		}
+		if cands[i].rank != cands[j].rank {
+			return cands[i].rank < cands[j].rank
+		}
+		return cands[i].bitrate > cands[j].bitrate
+	})
+}
+
+// qualityOptionsOf lists each resolution once, highest first, with the
+// bitrate and codec of the first (best) candidate at that resolution —
+// the rendition choosing it plays. cands must already be sorted.
+func qualityOptionsOf(cands []playCandidate) ([]int, []QualityOption) {
+	var qualities []int
+	var options []QualityOption
+	for _, c := range cands {
+		if c.pixels <= 0 || (len(qualities) > 0 && qualities[len(qualities)-1] == c.pixels) {
+			continue
+		}
+		codec := c.codec
+		if codec == "bytevc1" {
+			codec = "hevc"
+		}
+		qualities = append(qualities, c.pixels)
+		options = append(options, QualityOption{Pixels: c.pixels, Bitrate: c.bitrate, Codec: codec})
+	}
+	return qualities, options
+}
+
 type videoMeta struct {
 	CodecType  string  `json:"codec_type"`
 	Definition string  `json:"definition"`
+	Bitrate    flexInt `json:"bitrate"`
 	VWidth     flexInt `json:"vwidth"`
 	VHeight    flexInt `json:"vheight"`
 	Width      flexInt `json:"width"`
@@ -1015,6 +1060,7 @@ type videoItem struct {
 	CodecType     string   `json:"codec_type"`
 	QualityDesc   string   `json:"quality_desc"`
 	Definition    string   `json:"definition"`
+	Bitrate       flexInt  `json:"bitrate"`
 	SpadeA        string   `json:"spade_a"`
 	EncryptInfo   struct {
 		SpadeA string `json:"spade_a"`
@@ -1024,6 +1070,15 @@ type videoItem struct {
 	Width     flexInt   `json:"width"`
 	Height    flexInt   `json:"height"`
 	VideoMeta videoMeta `json:"video_meta"`
+}
+
+// bitrate is the rendition's bitrate in bit/s (video_meta.bitrate on the
+// app routes, verified live 2026-12-18); 0 when the API does not say.
+func (it videoItem) bitrate() int {
+	if it.VideoMeta.Bitrate > 0 {
+		return int(it.VideoMeta.Bitrate)
+	}
+	return int(it.Bitrate)
 }
 
 func (it videoItem) size() (int, int) {

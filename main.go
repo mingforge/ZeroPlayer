@@ -234,6 +234,11 @@ type app struct {
 	updatePrompt       bool
 	updateDismissedFor string
 	pendingToast       string
+	// forgetToasts are the undo toasts forget showed, with our own
+	// deadlines: MyGo pauses a toast's clock while it thinks the
+	// pointer rests on the viewport, which can stick after the card
+	// under the pointer is deleted, leaving the toast up for good.
+	forgetToasts []forgetToast
 
 	// QR sign-in (web passport): the saved account, the QR image
 	// being shown, its status line, and whether polling runs.
@@ -577,7 +582,7 @@ func (a *app) episodes(s hongguo.Series, done func(*hongguo.Detail, error)) {
 // there is when that is no higher than the choice.
 func (a *app) mediaKey(vid string) string {
 	px := a.quality
-	if q := a.lib.knownQualities(vid); len(q) > 0 && px >= q[0] {
+	if q := a.lib.knownQualities(vid); len(q) > 0 && px >= q[0].Pixels {
 		px = 0
 	}
 	return mediaKey(vid, px)
@@ -711,6 +716,16 @@ func (a *app) progress(vid string, pos, dur float64, ended bool) {
 	})
 }
 
+// forgetToast is one undo toast and when it must go, hover or not.
+type forgetToast struct {
+	id string
+	at time.Time
+}
+
+// forgetToastLife is how long the undo toast stays: long enough to
+// reach 撤销, then it goes on its own.
+const forgetToastLife = 6 * time.Second
+
 // forget takes a series out of the history, offering to put it back.
 func (a *app) forget(c *ui.Context, id string) {
 	list, w, at := removeWatch(a.history, id)
@@ -719,10 +734,44 @@ func (a *app) forget(c *ui.Context, id string) {
 	}
 	a.history = list
 	saveHistory(append([]watched(nil), a.history...))
-	c.ToastAction("已从观看记录中移除《"+w.Series.Title+"》", "撤销", func() {
-		a.history = restoreWatch(a.history, w, at)
-		saveHistory(append([]watched(nil), a.history...))
+	msg := "已从观看记录中移除《" + w.Series.Title + "》"
+	toastID := c.AddToast(ui.Toast{
+		Title:   msg,
+		Timeout: forgetToastLife,
+		Action:  "撤销",
+		OnAction: func() {
+			a.history = restoreWatch(a.history, w, at)
+			saveHistory(append([]watched(nil), a.history...))
+		},
 	})
+	a.forgetToasts = append(a.forgetToasts, forgetToast{id: toastID, at: time.Now().Add(forgetToastLife)})
+	// Wake a frame at the deadline so view closes it even when
+	// nothing else redraws and MyGo's own clock is paused.
+	time.AfterFunc(forgetToastLife, func() {
+		if a.win != nil {
+			a.win.Update(func() {})
+		}
+	})
+}
+
+// closeForgetToasts closes the undo toasts whose time is up and asks
+// for a frame when the next one ends.
+func (a *app) closeForgetToasts(c *ui.Context) {
+	if len(a.forgetToasts) == 0 {
+		return
+	}
+	now := time.Now()
+	kept := a.forgetToasts[:0]
+	for _, t := range a.forgetToasts {
+		if !now.Before(t.at) {
+			c.CloseToast(t.id)
+			continue
+		}
+		c.After(t.at.Sub(now))
+		kept = append(kept, t)
+	}
+	clear(a.forgetToasts[len(kept):])
+	a.forgetToasts = kept
 }
 
 // forgetAll empties the history.

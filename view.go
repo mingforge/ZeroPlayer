@@ -100,6 +100,7 @@ func (a *app) view(c *ui.Context) {
 		return // the window can draw before its web view is made
 	}
 	c.SetTheme(a.theme)
+	a.closeForgetToasts(c)
 	c.Root().Background(colorBG)
 	if a.playerFull {
 		if a.page == "watch" {
