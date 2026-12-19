@@ -624,29 +624,103 @@ func (a *app) playAt(index int, start float64) {
 	a.server.setCurrent(info)
 	a.tellPlayer("zeroplayer.load", info)
 	a.playSeq++
-	seq := a.playSeq
+	a.prefetchAhead(a.playSeq, index, a.detail, a.quality, j)
+}
+
+// prefetchDepth is how many episodes past the playing one are prepared:
+// the next is opened by the player (preroll), the one after only has its
+// media downloaded and decrypted into the cache, so a skip or a fast
+// 2x run through short episodes does not wait on it either.
+const prefetchDepth = 2
+
+// prefetchTargets is the episode indices to prepare past index, within
+// the season: the next season's episodes are not in detail, so the chain
+// stops at the season's end, as the single-episode prefetch did.
+func prefetchTargets(index, total int) []int {
+	var out []int
+	for d := 1; d <= prefetchDepth && index+d < total; d++ {
+		out = append(out, index+d)
+	}
+	return out
+}
+
+// onMain runs fn on the window's thread, where the app's fields change.
+// Tests have no window and run it where they are.
+func (a *app) onMain(fn func()) {
+	if a.win == nil {
+		fn()
+		return
+	}
+	a.win.Update(fn)
+}
+
+// prefetchValid tells whether the prefetch chain started for seq is
+// still the playing episode's: a jump, a series change or a quality
+// change all move playSeq on (playAt), and detail and quality are
+// checked besides, so a stale chain never starts a download or
+// prerolls an episode the user has left. A download already started
+// when the user jumps finishes into the cache — the library has no
+// cancel, and one episode is the bound — but nothing further starts.
+func (a *app) prefetchValid(seq, index, quality int, detail *hongguo.Detail) bool {
+	return seq == a.playSeq && a.detail == detail && a.current == index && a.quality == quality
+}
+
+// prefetchAhead prepares the episodes after index once the playing
+// episode's own download is done, one at a time: each step waits for
+// the previous episode to be fully on disk, so prefetching never
+// competes with the playing episode for bandwidth, and resolves stay
+// spaced a whole download apart instead of bursting at the API. A
+// failed step stops the chain rather than resolving the next episode
+// right behind a failure.
+func (a *app) prefetchAhead(seq, index int, detail *hongguo.Detail, quality int, playing *job) {
+	targets := prefetchTargets(index, len(detail.VIDs))
+	if len(targets) == 0 {
+		return
+	}
 	go func() {
-		<-j.done
-		a.win.Update(func() {
-			if seq != a.playSeq || j.err != nil {
+		<-playing.done
+		if playing.err != nil {
+			return
+		}
+		a.prefetchStep(seq, index, detail, quality, targets)
+	}()
+}
+
+// prefetchStep prepares targets[0], then chains to the rest. Only the
+// first target — the next episode — is prerolled into the spare
+// <video>; deeper targets stop at the media cache.
+func (a *app) prefetchStep(seq, index int, detail *hongguo.Detail, quality int, targets []int) {
+	a.onMain(func() { a.prefetchStepOnMain(seq, index, detail, quality, targets) })
+}
+
+// prefetchStepOnMain is prefetchStep on the window's thread, where the
+// validity check and the next ensure belong; the chain's next step is
+// started from here directly, not through another dispatch.
+func (a *app) prefetchStepOnMain(seq, index int, detail *hongguo.Detail, quality int, targets []int) {
+	if !a.prefetchValid(seq, index, quality, detail) {
+		return
+	}
+	next := targets[0]
+	n := a.lib.ensure(a.mediaKey(detail.VIDs[next]))
+	go func() {
+		<-n.done
+		if n.err != nil {
+			diagf("media", "prefetch ep=%d err=%v, chain stops", next+1, n.err)
+			return
+		}
+		a.onMain(func() {
+			if !a.prefetchValid(seq, index, quality, detail) {
 				return
 			}
-			// Prefetch the next episode so continuous play does not wait,
-			// and have the player open it.
-			next := index + 1
-			if a.detail == nil || next >= len(a.detail.VIDs) {
-				return
+			if next == index+1 {
+				info := a.episode(next, a.resumeAt(next))
+				a.tellPlayer("zeroplayer.preroll", info)
+			} else {
+				diagf("media", "prefetch ep=%d ready in cache", next+1)
 			}
-			n := a.lib.ensure(a.mediaKey(a.detail.VIDs[next]))
-			go func() {
-				<-n.done
-				a.win.Update(func() {
-					if seq == a.playSeq && n.err == nil && a.detail != nil {
-						info := a.episode(next, a.resumeAt(next))
-						a.tellPlayer("zeroplayer.preroll", info)
-					}
-				})
-			}()
+			if len(targets) > 1 {
+				a.prefetchStepOnMain(seq, index, detail, quality, targets[1:])
+			}
 		})
 	}()
 }
