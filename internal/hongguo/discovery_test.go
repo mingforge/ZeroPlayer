@@ -63,3 +63,19 @@ func TestParseHotSearchReadsLynxLists(t *testing.T) {
 		t.Fatalf("topics = %+v", hot.Boards[2])
 	}
 }
+
+// Picture-banner cells carry lynx_data as a single object, not a list
+// (seen live 2026-12-29); they must not break the whole parse.
+func TestParseHotSearchAcceptsObjectLynxData(t *testing.T) {
+	raw := []byte(`{"code":0,"data":[
+		{"lynx_data":"{\"cell_name\":\"\",\"picture_data\":[{\"title\":\"banner\"}]}"},
+		{"lynx_data":"[{\"cell_name\":\"猜你想搜\",\"video_data\":[{\"series_id\":\"7100000000000801\",\"title\":\"Fixture One\"}]}]"}
+	]}`)
+	hot, err := parseHotSearch(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hot.Guesses) != 1 || hot.Guesses[0].SeriesID != "7100000000000801" {
+		t.Fatalf("guesses = %+v", hot.Guesses)
+	}
+}

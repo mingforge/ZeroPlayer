@@ -306,7 +306,15 @@ func parseHotSearch(raw []byte) (*hotSearchResult, error) {
 			data = []byte(s)
 		}
 		var cells []hotCell
-		if err := json.Unmarshal(data, &cells); err != nil {
+		if len(data) > 0 && data[0] == '{' {
+			// Some cells (e.g. picture banners) carry a single object
+			// instead of a list; treat it as one cell.
+			var cell hotCell
+			if err := json.Unmarshal(data, &cell); err != nil {
+				return nil, fmt.Errorf("lynx_data: %w", err)
+			}
+			cells = []hotCell{cell}
+		} else if err := json.Unmarshal(data, &cells); err != nil {
 			return nil, fmt.Errorf("lynx_data: %w", err)
 		}
 		for _, cell := range cells {
